@@ -33,6 +33,7 @@ const applicable=(c,k)=>k==='paint'?c.paint:k==='install'?c.install:true;
 const completed=c=>Boolean(c.dates.ship&&(!c.install||c.dates.install));
 const completeDate=c=>completed(c)?[c.dates.ship,c.install?c.dates.install:''].sort().at(-1):'';
 const active=p=>p.children.some(c=>!completed(c));
+const uncertainDue=p=>unshipped(p)&&(p.planned||!validDate(p.due));
 const unshipped=p=>p.children.some(c=>!c.dates.ship);
 const fingerprint=p=>JSON.stringify([p.due,p.dueText,p.planned,p.children.map(c=>[c.id,c.product,c.spec,c.qty])]);
 const reviewed=p=>{const last=[...db.reviews].reverse().flatMap(r=>r.projects).find(x=>x.id===p.id);return last?last.fingerprint===fingerprint(p):p.children.filter(c=>!c.dates.ship).every(c=>c.dates.purchase)&&!p.changed};
@@ -112,10 +113,15 @@ function render(){
 function dashboard(){
  section('종합 현황판',[btn('새 프로젝트',()=>projectDialog(), 'primary'),btn('데이터 백업',()=>fileDownload('통합업무-'+today()+'.json',JSON.stringify(db,null,2)))]);
  const running=db.projects.filter(active),open=running.flatMap(p=>p.children.filter(c=>!completed(c))),late=running.filter(p=>!p.planned&&unshipped(p)&&diff(p.due)!==null&&diff(p.due)<0),soon=running.filter(p=>!p.planned&&unshipped(p)&&diff(p.due)!==null&&diff(p.due)>=0&&diff(p.due)<=7);
- panel.append(append(e('div',undefined,'ws-metrics'),caption('진행 제품',open.length+'건'),caption('7일 이내 납기',soon.length+'건'),caption('납기 초과',late.length+'건',late.length?'danger':''),caption('설치 대기',open.filter(c=>c.dates.ship&&c.install&&!c.dates.install).length+'건')));
+ const uncertain=running.filter(uncertainDue);
+ const metrics=e('div',undefined,'ws-metrics');
+ metrics.style.gridTemplateColumns='repeat(auto-fit,minmax(min(100%,max(138px,18%)),1fr))';
+ const pendingDue=caption('납기일 미확정',uncertain.length+'건');
+ pendingDue.title='미출고 프로젝트 중 예정 또는 날짜 미정 · 중복 제외';
+ panel.append(append(metrics,caption('진행 제품',open.length+'건'),pendingDue,caption('7일 이내 납기',soon.length+'건'),caption('납기 초과',late.length+'건',late.length?'danger':''),caption('설치 대기',open.filter(c=>c.dates.ship&&c.install&&!c.dates.install).length+'건')));
  const nr=nextReview(),unknown=pending().filter(p=>!validDate(p.due));const review=append(e('div',undefined,'ws-card'),e('h3','다음 최소 발주 검토일'),e('strong',nr?nr+' · '+dd(nr):unknown.length?'납기일 확인 필요':'검토 대기 없음',nr&&diff(nr)<=0?'ws-danger':''),e('p','미검토 확정 프로젝트 '+pending().length+'건 · 납기 미정 '+unknown.length+'건'),btn('발주 검토',()=>navigate('purchase')));
  panel.append(review,e('h2','납기·진행 현황'));
- const rows=sorted(running).flatMap(p=>p.children.filter(c=>!completed(c)).map(c=>[childLabel(p,c),p.customer,c.product+' × '+(c.qty??'미정'),pill(p.planned?'예정':'확정',p.planned?'warn':'good'),formatDate(p),c.dates.ship?'출고 완료':pill(dd(p.due),(!p.planned&&diff(p.due)!==null&&diff(p.due)<=0)?'danger':''),stateLabel(c),btn('보기',()=>projectDialog(p))]));
+ const rows=sorted(running).flatMap(p=>p.children.filter(c=>!completed(c)).map(c=>[childLabel(p,c),p.customer,c.product+' × '+(c.qty??'미정'),pill(p.planned?'예정':validDate(p.due)?'확정':'미정',p.planned||!validDate(p.due)?'warn':'good'),formatDate(p),c.dates.ship?'출고 완료':pill(dd(p.due),(!p.planned&&diff(p.due)!==null&&diff(p.due)<=0)?'danger':''),stateLabel(c),btn('보기',()=>projectDialog(p))]));
  panel.append(rows.length?table(['프로젝트','고객사','제품','구분','납기','D-Day','진행',''],rows):empty('등록된 진행 프로젝트가 없습니다.'));
  if(viewing())return;
  panel.append(btn('수정 이력',async()=>{
