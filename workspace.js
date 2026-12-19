@@ -5,7 +5,7 @@ const nav = document.getElementById('workspace-nav'), panel = document.getElemen
 const viewing=()=>window.sharedReader===true;
 window.openSharedView=async()=>{
  window.sharedReader=true;
- nav.querySelector('[data-page="memo"]').remove();
+ // Keep the memo tab available for the separately filtered, read-only memo data.
  memo.hidden=true;document.getElementById('state').textContent='직원 계정 · 조회 전용';
  await navigate('dashboard')
 };
@@ -112,7 +112,7 @@ async function saveDB(next){
  return ok
 }
 const tabs=[['dashboard','현황판'],['memo','업무메모'],['projects','프로젝트'],['calendar','일정'],['purchase','재고·발주'],['field','현장전달용']];
-function navigate(next){if(loading||(viewing()&&next==='memo'))return;page=next;memo.hidden=page!=='memo';panel.hidden=page==='memo';document.body.classList.toggle('workspace-wide',page!=='memo');for(const b of nav.children)b.classList.toggle('active',b.dataset.page===page);if(page!=='memo'){if(!revision)return load();else render()}}
+function navigate(next){if(loading)return;page=next;memo.hidden=page!=='memo';panel.hidden=page==='memo';document.body.classList.toggle('workspace-wide',page!=='memo');for(const b of nav.children)b.classList.toggle('active',b.dataset.page===page);if(page!=='memo'){if(!revision)return load();else render()}}
 for(const [key,label] of tabs){const b=btn(label,()=>navigate(key));b.dataset.page=key;nav.append(b)}nav.querySelector('[data-page="memo"]').classList.add('active');
 const originalSync=document.getElementById('sync').onclick;
 document.getElementById('sync').onclick=()=>{if(page==='memo')originalSync();else if(!popup)load()};
@@ -374,3 +374,4 @@ setInterval(()=>{if(viewing()&&!document.hidden&&!popup&&!busy&&!loading)load()}
 setInterval(()=>{if(page!=='memo'&&!popup&&!loading&&revision)render()},60000);
 window.addEventListener('beforeunload',ev=>{if(loading){ev.preventDefault();ev.returnValue=''}});
 })();
+
