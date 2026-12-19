@@ -143,11 +143,17 @@ login.onclick=async()=>{
  try{
  await authenticate('password',{email:mail.value.trim(),password:pw.value})
  pw.value=''
- const access=await request('/rest/v1/workspace_v1?select=owner')
- if(access.length!==1){session=null;msg.textContent='접근 권한이 없습니다. 관리자에게 계정 승인을 요청하세요.';return}
- viewerOnly=access[0].owner!==session.user.id
+ const [access,memoAccess]=await Promise.all([request('/rest/v1/workspace_v1?select=owner'),request(sharedTable+'?select=rev')])
+ if(access.length>1||memoAccess.length>1||(!access.length&&!memoAccess.length)){session=null;msg.textContent='접근 권한이 없습니다. 관리자에게 계정 승인을 요청하세요.';return}
+ const hasWorkspace=access.length===1
+ viewerOnly=memoAccess.length===1||!hasWorkspace||access[0].owner!==session.user.id
  await read(true)
- if(viewerOnly)await window.openSharedView()
+ if(viewerOnly&&hasWorkspace)await window.openSharedView()
+ else if(viewerOnly){
+  document.getElementById('workspace-nav').hidden=true
+  document.getElementById('workspace-panel').hidden=true
+  document.getElementById('memo-panel').hidden=false
+ }
  
  gate.hidden=true;desk.hidden=false;if(!viewerOnly)task.focus()
  }catch(e){msg.textContent=session?'저장소 연결 실패 · SQL 설정과 네트워크를 확인하세요.':'로그인 실패 · 계정과 연결 설정을 확인하세요.';session=null}
@@ -307,4 +313,5 @@ backup.onclick=()=>{if(readOnly)return;let a=document.createElement('a');a.href=
 restore.onclick=()=>{if(!readOnly)file.click()};file.onchange=async()=>{if(readOnly)return;try{let before=rev;let list=JSON.parse(await file.files[0].text());if(!Array.isArray(list)||!list.every(t=>['name','person','start','end','due'].every(k=>typeof t[k]==='string')&&rank.includes(t.priority)&&(t.note===undefined||typeof t.note==='string')&&(t.later===undefined||typeof t.later==='string')&&(t.project===undefined||typeof t.project==='string')&&(t.category===undefined||typeof t.category==='string')))throw Error();file.value='';if(before!==rev||busy)return alert('새로고침 후 다시 시도하세요.');if(data.length)return alert('기존 기록 보호를 위해 빈 계정에서만 가져올 수 있습니다.');if(confirm('클라우드에 백업 '+list.length+'건을 올릴까요?'))commit(list.map(t=>({...t,shared:'no'})))}catch{alert('백업 파일을 확인하세요.')}file.value=''}
 draw();setInterval(()=>{if(!busy&&!edit.open&&!arranging())draw()},30000)
 </script><script src="workspace.js?v=sharing2"></script></html>
+
 
