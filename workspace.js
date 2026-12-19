@@ -1,0 +1,260 @@
+/* Integrated workspace. Existing memo_v2 and its UI remain independent. */
+(() => {
+'use strict';
+const nav = document.getElementById('workspace-nav'), panel = document.getElementById('workspace-panel'), memo = document.getElementById('memo-panel');
+const endpoint = '/rest/v1/workspace_v1';
+const blank = () => ({version:1,nextId:1,projects:[],materials:[],suppliers:[],reviews:[],events:[]});
+let db=blank(), revision=null, loading=false, page='memo', history=false, purchaseTab='review', month='', lastError='', popup=null;
+const clone = x => structuredClone(x);
+const e = (tag, txt, cls) => {const node=document.createElement(tag);if(txt!==undefined)node.textContent=String(txt);if(cls)node.className=cls;return node};
+const append=(p,...children)=>{p.append(...children);return p};
+const btn=(label,handler,cls='')=>{const b=e('button',label,cls);b.type='button';b.onclick=handler;return b};
+const caption=(label,n,kind='')=>append(e('div',undefined,'ws-metric '+kind),e('small',label),e('strong',n));
+const pill=(label,type='')=>e('span',label,'ws-pill '+type);
+const today=()=>{const p=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()).map(x=>[x.type,x.value]));return p.year+'-'+p.month+'-'+p.day};
+const validDate=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&!isNaN(Date.parse(v+'T00:00:00Z'))&&new Date(v+'T00:00:00Z').toISOString().slice(0,10)===v;
+const offset=(date,n)=>{const d=new Date(date+'T00:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10)};
+const diff=(date,from=today())=>validDate(date)?Math.round((Date.parse(date+'T00:00:00Z')-Date.parse(from+'T00:00:00Z'))/86400000):null;
+const dd=date=>{const n=diff(date);return n===null?'날짜 미정':n===0?'D-Day':n>0?'D-'+n:'D+'+(-n)};
+const idLabel=n=>'P'+String(n).padStart(3,'0');
+const childLabel=(p,c)=>p.code+'-'+String(c.seq).padStart(2,'0');
+const stages=[['request','생산요청서'],['purchase','발주'],['fabricate','제작'],['paint','도장'],['pack','포장'],['ship','출고'],['install','설치']];
+const applicable=(c,k)=>k==='paint'?c.paint:k==='install'?c.install:true;
+const completed=c=>Boolean(c.dates.ship&&(!c.install||c.dates.install));
+const completeDate=c=>completed(c)?[c.dates.ship,c.install?c.dates.install:''].sort().at(-1):'';
+const active=p=>p.children.some(c=>!completed(c));
+const unshipped=p=>p.children.some(c=>!c.dates.ship);
+const fingerprint=p=>JSON.stringify([p.due,p.dueText,p.planned,p.children.map(c=>[c.id,c.product,c.spec,c.qty])]);
+const reviewed=p=>{const last=[...db.reviews].reverse().flatMap(r=>r.projects).find(x=>x.id===p.id);return last?.fingerprint===fingerprint(p)};
+const pending=()=>db.projects.filter(p=>!p.planned&&unshipped(p)&&!reviewed(p));
+const nextReview=()=>pending().map(p=>p.due).filter(validDate).sort().map(d=>offset(d,-10))[0]||'';
+const sorted=ps=>[...ps].sort((a,b)=>(a.due||'9999').localeCompare(b.due||'9999')||a.code.localeCompare(b.code));
+const stateLabel=c=>completed(c)?'완료':c.dates.ship?'설치 대기':c.dates.pack?'출고 대기':c.paint&&c.dates.paint?'포장 대기':c.dates.fabricate?(c.paint?'도장 대기':'포장 대기'):c.dates.purchase?'제작 대기':c.dates.request?'발주 확인':'생산요청서';
+const qty=v=>v===''||v===null||v===undefined?null:Number(v);
+const numeric=v=>Number.isFinite(v)&&v>=0;
+const calcShortage=(required,stock,verified)=>required===null||stock===null?null:Math.max(0,required-stock-(verified??0));
+const eligibleForField=(p,cutoff)=>unshipped(p)&&(!validDate(p.due)||p.due<=cutoff);
+const lineOrders=l=>[...(l.ordered>0?[{qty:l.ordered,date:l.orderDate,eta:l.eta}]:[]),...(l.orders||[])];
+const orderTotal=l=>lineOrders(l).reduce((n,o)=>n+o.qty,0);
+const formatDate=p=>p.due||p.dueText||'미정';
+const moneyless=(n,unit)=>n===null||n===undefined?'미확인':n+' '+unit;
+function table(headers,rows,cls=''){
+ const t=e('table',undefined,'ws-table '+cls),head=e('thead'),tr=e('tr');
+ headers.forEach(h=>tr.append(e('th',h)));head.append(tr);t.append(head);
+ const body=e('tbody');for(const row of rows){const r=e('tr');if(row.groupStart)r.className='ws-group-start';const values=row.cells||row;for(const val of values){const td=e('td');if(val instanceof Node)td.append(val);else td.textContent=val??'—';r.append(td)}body.append(r)}t.append(body);return append(e('div',undefined,'ws-tablewrap'),t)
+}
+const empty=t=>e('div',t,'ws-empty');
+function section(title,actions=[]){const top=e('div',undefined,'ws-top');top.append(e('h1',title),append(e('div',undefined,'ws-actions'),...actions));panel.append(top)}
+function row(msg,cls=''){panel.append(e('p',msg,cls))}
+function fileDownload(name,value,type='application/json'){const url=URL.createObjectURL(new Blob([value],{type}));const a=e('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),5000)}
+const csvCell=v=>'"'+String(v??'').replace(/^[=+\-@\t\r]/,"'$&").replaceAll('"','""')+'"';
+function csv(name,heads,rows){fileDownload(name,'\ufeff'+[heads,...rows].map(r=>r.map(csvCell).join(',')).join('\r\n'),'text/csv;charset=utf-8')}
+function exportProjects(){csv('프로젝트-'+today()+'.csv',['프로젝트','제품번호','고객사','납기일','구분','담당자','전화','납기처','제품','규격','수량',...stages.map(x=>x[1]),'완료일','비고'],db.projects.flatMap(p=>p.children.map(c=>[p.code,childLabel(p,c),p.customer,formatDate(p),p.planned?'예정':'확정',p.contact,p.phone,p.address,c.product,c.spec,c.qty,...stages.map(([k])=>applicable(c,k)?c.dates[k]||'':'해당 없음'),completeDate(c),c.note])))}
+async function load(){
+ if(loading||!session)return;
+ if(busy){lastError='업무메모 동기화 중입니다. 잠시 후 다시 연결하세요.';render();return}
+ loading=true;lock(true);lastError='';render();
+ try{await token();let rows=await request(endpoint+'?select=rev,payload');if(!rows.length){try{rows=await request(endpoint,{payload:blank()})}catch{rows=await request(endpoint+'?select=rev,payload')}}
+ if(rows.length!==1||rows[0].payload?.version!==1)throw Error('storage');
+ db=rows[0].payload;revision=rows[0].rev;
+ }catch(err){revision=null;lastError='프로젝트 저장소에 연결되지 않았습니다. 업무메모는 그대로 이용할 수 있습니다. 관리자에게 연결 설정을 확인하세요.'}
+ finally{loading=false;lock(false);render()}
+}
+async function saveDB(next){
+ if(!session||!revision||loading||busy)return false;
+ loading=true;lock(true);let ok=false;
+ try{await token();const rows=await request(endpoint+'?rev=eq.'+encodeURIComponent(revision),{rev:crypto.randomUUID(),payload:next},'PATCH');
+ if(rows.length!==1){alert('다른 화면에서 먼저 수정되었습니다. 새로고침 후 다시 입력해주세요.');revision=null;return false}
+ db=rows[0].payload;revision=rows[0].rev;ok=true;
+ }catch(err){alert('저장 확인 실패. 새로고침 후 실제 저장 여부를 확인하세요.');revision=null}
+ finally{loading=false;lock(false);render()}
+ return ok
+}
+const tabs=[['dashboard','현황판'],['memo','업무메모'],['projects','프로젝트'],['calendar','일정'],['purchase','재고·발주'],['field','현장전달용']];
+function navigate(next){if(loading)return;page=next;memo.hidden=page!=='memo';panel.hidden=page==='memo';document.body.classList.toggle('workspace-wide',page!=='memo');for(const b of nav.children)b.classList.toggle('active',b.dataset.page===page);if(page!=='memo'){if(!revision)load();else render()}}
+for(const [key,label] of tabs){const b=btn(label,()=>navigate(key));b.dataset.page=key;nav.append(b)}nav.querySelector('[data-page="memo"]').classList.add('active');
+const originalSync=document.getElementById('sync').onclick;
+document.getElementById('sync').onclick=()=>{if(page==='memo')originalSync();else if(!popup)load()};
+function render(){
+ if(page==='memo')return;
+ panel.replaceChildren();
+ if(loading){panel.append(empty('동기화 중…'));return}
+ if(!revision){panel.append(empty(lastError||'저장소 연결이 필요합니다.'),btn('다시 연결',load,'primary'));return}
+ if(page==='dashboard')dashboard();
+ if(page==='projects')projectPage();
+ if(page==='calendar')calendar();
+ if(page==='purchase')purchasePage();
+ if(page==='field')fieldPage()
+}
+function dashboard(){
+ section('종합 현황판',[btn('새 프로젝트',()=>projectDialog(), 'primary'),btn('데이터 백업',()=>fileDownload('통합업무-'+today()+'.json',JSON.stringify(db,null,2)))]);
+ const running=db.projects.filter(active),open=running.flatMap(p=>p.children.filter(c=>!completed(c))),late=running.filter(p=>!p.planned&&unshipped(p)&&diff(p.due)!==null&&diff(p.due)<0),soon=running.filter(p=>!p.planned&&unshipped(p)&&diff(p.due)!==null&&diff(p.due)>=0&&diff(p.due)<=7);
+ panel.append(append(e('div',undefined,'ws-metrics'),caption('진행 제품',open.length+'건'),caption('7일 이내 납기',soon.length+'건'),caption('납기 초과',late.length+'건',late.length?'danger':''),caption('설치 대기',open.filter(c=>c.dates.ship&&c.install&&!c.dates.install).length+'건')));
+ const nr=nextReview(),unknown=pending().filter(p=>!validDate(p.due));const review=append(e('div',undefined,'ws-card'),e('h3','다음 최소 발주 검토일'),e('strong',nr?nr+' · '+dd(nr):unknown.length?'납기일 확인 필요':'검토 대기 없음',nr&&diff(nr)<=0?'ws-danger':''),e('p','미검토 확정 프로젝트 '+pending().length+'건 · 납기 미정 '+unknown.length+'건'),btn('발주 검토',()=>navigate('purchase')));
+ panel.append(review,e('h2','납기·진행 현황'));
+ const rows=sorted(running).flatMap(p=>p.children.filter(c=>!completed(c)).map(c=>[childLabel(p,c),p.customer,c.product+' × '+c.qty,pill(p.planned?'예정':'확정',p.planned?'warn':'good'),formatDate(p),c.dates.ship?'출고 완료':pill(dd(p.due),(!p.planned&&diff(p.due)!==null&&diff(p.due)<=0)?'danger':''),stateLabel(c),btn('보기',()=>projectDialog(p))]));
+ panel.append(rows.length?table(['프로젝트','고객사','제품','구분','납기','D-Day','진행',''],rows):empty('등록된 진행 프로젝트가 없습니다.'));
+ const memoOpen=typeof data!=='undefined'?data.filter(t=>!t.end).length:0;panel.append(e('h2','업무메모'),append(e('div',undefined,'ws-card'),e('strong','미완료 업무 '+memoOpen+'건'),btn('업무메모 열기',()=>navigate('memo'))));
+}
+function projectPage(){
+ section(history?'완료 프로젝트':'프로젝트 관리',[btn(history?'진행 목록':'완료 이력',()=>{history=!history;render()}),btn('Excel용 CSV',exportProjects),btn('새 프로젝트',()=>projectDialog(),'primary')]);
+ row('생산요청서 또는 같은 납기처를 상위 프로젝트로 묶고, 상품별로 하위 번호를 부여합니다.');
+ for(const p of sorted(db.projects).filter(p=>p.children.some(c=>completed(c)===history))){
+  const card=e('section',undefined,'ws-card'),head=append(e('div',undefined,'ws-top'),append(e('div'),e('h3',p.code+' · '+p.customer),e('p',formatDate(p)+' · '+(p.address||'납기처 미입력')+' · '+(p.planned?'예정':'확정'))),btn('정보 수정 / 제품 추가',()=>projectDialog(p)));
+  card.append(head,table(['제품번호','품목 / 규격','수량','생산요청서','발주','제작','도장','포장','출고','설치','상태'],
+  p.children.filter(c=>completed(c)===history).map(c=>[childLabel(p,c),c.product+(c.spec?' / '+c.spec:''),c.qty,...stages.map(([k])=>!applicable(c,k)?'—':btn(c.dates[k]||'미완료',()=>stageDialog(p,c,k),c.dates[k]?'ws-pill good':'')),completed(c)?completeDate(c):stateLabel(c)])));panel.append(card)
+ }
+ if(!db.projects.some(p=>p.children.some(c=>completed(c)===history)))panel.append(empty(history?'완료 이력이 없습니다.':'진행 프로젝트가 없습니다.'));
+}
+function dialog(title){
+ popup?.remove();popup=e('dialog',undefined,'ws-dialog');document.body.append(popup);popup.append(e('h1',title));popup.addEventListener('close',()=>{popup?.remove();popup=null},{once:true});popup.showModal();return popup;
+}
+function input(parent,label,value='',type='text',opts={}){
+ const l=e('label',label),x=e(opts.choices?'select':type==='textarea'?'textarea':'input');
+ if(opts.choices){for(const v of opts.choices){const op=e('option',typeof v==='string'?v:v.label);op.value=typeof v==='string'?v:v.value;x.append(op)}}else if(type!=='textarea')x.type=type;
+ x.value=value??'';if(opts.required)x.required=true;if(opts.min!==undefined)x.min=opts.min;if(opts.step)x.step=opts.step;if(opts.placeholder)x.placeholder=opts.placeholder;
+ if(type==='checkbox'){x.checked=Boolean(value);l.className='ws-check';l.prepend(x)}else l.append(x);
+ parent.append(l);return x
+}
+function controls(d,save,label='저장'){const actions=e('div',undefined,'ws-actions');actions.append(btn(label,async()=>{const b=actions.firstChild;if(b.disabled)return;b.disabled=true;try{if(await save())d.close()}finally{b.disabled=false}},'primary'),btn('취소',()=>d.close()));d.append(actions)}
+function projectDialog(existing){
+ const p=existing?clone(existing):{id:crypto.randomUUID(),code:idLabel(db.nextId),customer:'',due:'',dueText:'',planned:false,contact:'',phone:'',address:'',note:'',children:[],nextChild:1};
+ const d=dialog(p.code+(existing?' · 수정':' · 새 프로젝트')),g=e('div',undefined,'ws-grid');d.append(g);
+ const customer=input(g,'고객사',p.customer,'text',{required:true}),due=input(g,'납기일',p.due,'date'),dueText=input(g,'납기 메모 (날짜 미정 시)',p.dueText),contact=input(g,'고객사 담당자',p.contact),phone=input(g,'연락처',p.phone,'tel'),address=input(g,'납기처 / 주소',p.address),planned=input(d,'예정 건 (기본 확정)',p.planned,'checkbox'),note=input(d,'프로젝트 비고',p.note,'textarea');
+ const list=e('div'),entries=[];d.append(e('h2','제품 정보'),list);
+ function addChild(c){
+  const obj=c||{id:crypto.randomUUID(),seq:p.nextChild++,product:'',spec:'',qty:1,paint:false,install:false,note:'',dates:{}};
+  const card=e('div',undefined,'ws-child'),grid=e('div',undefined,'ws-grid'),stage=e('div',undefined,'ws-stage');card.append(e('h3',childLabel(p,obj)),grid);
+  const product=input(grid,'품목',obj.product,'text',{required:true,placeholder:'에어샤워기 / 패스박스'}),spec=input(grid,'규격·모델',obj.spec),quantity=input(grid,'수량',obj.qty,'number',{min:1,step:1}),remarks=input(grid,'현장 전달사항',obj.note),paint=input(card,'도장 있음',obj.paint,'checkbox'),install=input(card,'설치 있음',obj.install,'checkbox');
+  card.append(stage);const dates={};for(const [k,label] of stages)dates[k]=input(stage,label+' 완료일',obj.dates[k]||'','date');
+  function sync(){for(const k of ['paint','install']){dates[k].disabled=!(k==='paint'?paint.checked:install.checked);dates[k].parentElement.hidden=dates[k].disabled}}
+  paint.onchange=install.onchange=sync;sync();
+  const entry={obj,product,spec,quantity,remarks,paint,install,dates,card};entries.push(entry);if(!c)card.append(btn('이 제품 제거',()=>{entries.splice(entries.indexOf(entry),1);card.remove()}));list.append(card)
+ }
+ p.children.forEach(addChild);if(!p.children.length)addChild();d.append(btn('＋ 제품 추가',()=>addChild()));
+ controls(d,async()=>{
+  if(!customer.value.trim()||!entries.length||entries.some(x=>!x.product.value.trim()||!Number.isInteger(Number(x.quantity.value))||Number(x.quantity.value)<=0)){alert('고객사, 제품명, 양의 정수 수량을 확인하세요.');return false}
+  p.customer=customer.value.trim();p.due=due.value;p.dueText=dueText.value.trim();p.contact=contact.value.trim();p.phone=phone.value.trim();p.address=address.value.trim();p.planned=planned.checked;p.note=note.value.trim();
+  p.children=entries.map(x=>({...x.obj,product:x.product.value.trim(),spec:x.spec.value.trim(),qty:Number(x.quantity.value),note:x.remarks.value.trim(),paint:x.paint.checked,install:x.install.checked,dates:Object.fromEntries(stages.filter(([k])=>k!=='paint'&&k!=='install'||(k==='paint'?x.paint.checked:x.install.checked)).map(([k])=>[k,x.dates[k].value]))}));
+  if(p.children.some(c=>stages.some(([k])=>c.dates[k]&&(!validDate(c.dates[k])||c.dates[k]>today()))||c.dates.install&&(!c.dates.ship||c.dates.install<c.dates.ship))){alert('완료일은 오늘 이전이어야 하며 설치일은 출고일 이후여야 합니다.');return false}
+  const next=clone(db);if(existing)next.projects=next.projects.map(x=>x.id===p.id?p:x);else{p.code=idLabel(next.nextId++);next.projects.push(p)}return saveDB(next)
+ })
+}
+function stageDialog(p,c,k){
+ const d=dialog(childLabel(p,c)+' · '+stages.find(x=>x[0]===k)[1]),date=input(d,'완료일 (비우면 미완료)',c.dates[k]||today(),'date');
+ controls(d,async()=>{
+  if(date.value&&(!validDate(date.value)||date.value>today())){alert('오늘 이전 날짜를 선택하세요.');return false}
+  const next=clone(db),child=next.projects.find(x=>x.id===p.id).children.find(x=>x.id===c.id);
+  child.dates[k]=date.value;
+  if(child.dates.install&&(!child.dates.ship||child.dates.install<child.dates.ship)){alert('설치일은 출고일 이후여야 합니다. 설치 완료일도 확인해주세요.');return false}
+  return saveDB(next)
+ })
+}
+function calendar(){
+ if(!month)month=today().slice(0,7);
+ const first=month+'-01',start=new Date(first+'T00:00:00Z').getUTCDay(),nextMonth=new Date(Date.UTC(+month.slice(0,4),+month.slice(5,7),1)).toISOString().slice(0,7),last=Number(offset(nextMonth+'-01',-1).slice(-2));
+ const shift=n=>{month=new Date(Date.UTC(+month.slice(0,4),+month.slice(5,7)-1+n,1)).toISOString().slice(0,7);render()};
+ section('일정관리',[btn('＋ 기타 일정',()=>eventDialog(null,today()),'primary')]);
+ const controls=append(e('div',undefined,'ws-actions'),btn('‹ 이전',()=>shift(-1)),e('strong',month.replace('-','년 ')+'월'),btn('다음 ›',()=>shift(1)),btn('오늘',()=>{month=today().slice(0,7);render()}));panel.append(controls);
+ const cal=e('div',undefined,'ws-calendar');['일','월','화','수','목','금','토'].forEach(x=>cal.append(e('div',x,'ws-cal-head')));
+ for(let i=0;i<start;i++)cal.append(e('div','','ws-cal-cell'));
+ for(let n=1;n<=last;n++){const dt=month+'-'+String(n).padStart(2,'0'),cell=e('div',undefined,'ws-cal-cell'+(dt===today()?' today':''));cell.append(e('strong',n));for(const p of db.projects.filter(p=>p.due===dt)){const b=btn(p.code+' '+p.customer+(p.planned?' (예정)':''),()=>projectDialog(p),'event'+(p.planned?' planned':''));b.style.whiteSpace='normal';cell.append(b)}
+ for(const ev of db.events.filter(x=>x.date===dt)){const b=btn(ev.title,()=>eventDialog(ev,dt),'event');b.style.whiteSpace='normal';cell.append(b)}cal.append(cell)}
+ for(let i=(start+last)%7;i&&i<7;i++)cal.append(e('div','','ws-cal-cell'));panel.append(cal,e('h2','납기일 미정'),...db.projects.filter(p=>active(p)&&!validDate(p.due)).map(p=>btn(p.code+' · '+p.customer+' · '+formatDate(p),()=>projectDialog(p))))
+}
+function eventDialog(ev,date){
+ const d=dialog(ev?'일정 수정':'기타 일정 추가'),title=input(d,'일정명',ev?.title||''),dt=input(d,'일자',ev?.date||date,'date'),notes=input(d,'비고',ev?.note||'','textarea');
+ controls(d,async()=>{if(!title.value.trim()||!validDate(dt.value)){alert('일정명과 일자를 확인하세요.');return false}const next=clone(db),record={id:ev?.id||crypto.randomUUID(),title:title.value.trim(),date:dt.value,note:notes.value.trim()};next.events=ev?next.events.map(x=>x.id===ev.id?record:x):[...next.events,record];return saveDB(next)});
+ if(ev)d.append(btn('일정 삭제',async()=>{if(confirm('이 일정을 삭제할까요?')){const next=clone(db);next.events=next.events.filter(x=>x.id!==ev.id);if(await saveDB(next))d.close()}}))
+}
+function fieldPage(){
+ const start=today(),end=new Date(Date.UTC(+start.slice(0,4),+start.slice(5,7)+1,1)).toISOString().slice(0,10),cutoff=offset(end,-1);
+ section('현장 전달용',[btn('인쇄 / PDF',()=>{document.body.classList.add('ws-print');window.print();document.body.classList.remove('ws-print')},'primary')]);
+ const title=append(e('div'),e('h1','현장 생산·납품 일정'),e('p','출력일 '+today()+' · '+today().slice(0,7)+' ~ '+cutoff.slice(0,7)+' · 이전 미출고 및 납기 미정 포함'));title.id='ws-print-header';panel.append(title);
+ panel.append(e('p','이번 달 / 다음 달 납기 및 이전 미출고·미정 건. 출고 완료는 자동 제외됩니다.','ws-no-print'));
+ const rows=sorted(db.projects.filter(p=>eligibleForField(p,cutoff))).flatMap(p=>p.children.filter(c=>!c.dates.ship).map((c,i)=>({groupStart:i===0,cells:[childLabel(p,c),formatDate(p)+(p.planned?' (예정)':''),p.customer,c.product+(c.spec?' / '+c.spec:''),c.qty,p.contact||'미입력',p.phone||'미입력',p.address||'미입력',c.dates.fabricate?'☑':'□',!c.paint?'—':c.dates.paint?'☑':'□',c.dates.pack?'☑':'□','□',c.note||p.note||'']})));
+ panel.append(rows.length?table(['번호','납기','고객사','품목 / 규격','수량','담당자','연락처','납기처','제작','도장','포장','출고','비고'],rows,'ws-field'):empty('전달할 미출고 프로젝트가 없습니다.'))
+}
+function purchasePage(){
+ section('재고·발주 관리',[btn('새 발주 검토',reviewDialog,'primary')]);
+ panel.append(append(e('div',undefined,'ws-actions'),...([['review','발주 검토 / 이력'],['material','품목·재고'],['supplier','공급처']].map(([k,n])=>btn(n,()=>{purchaseTab=k;render()},purchaseTab===k?'primary':'')))));
+ if(purchaseTab==='review'){
+  const nr=nextReview(),ps=sorted(pending());
+  panel.append(append(e('div',undefined,'ws-card'),e('h3','다음 최소 검토일'),e('strong',nr?nr+' · '+dd(nr):ps.length?'납기 미정 · 확인 필요':'미검토 프로젝트 없음',nr&&diff(nr)<=0?'ws-danger':''),e('p','기준: 수주 확정된 미검토 미출고 프로젝트의 가장 빠른 납기일 − 10일. 검토 후 품목·수량·납기 변경 시 재검토 대상입니다.')));
+  if(ps.length)panel.append(table(['프로젝트','고객사','납기일','검토 기준일'],ps.map(p=>[p.code,p.customer,formatDate(p),validDate(p.due)?offset(p.due,-10):'납기 확인 필요'])));
+  panel.append(e('h2','발주 검토 및 주문 기록'));
+  for(const r of [...db.reviews].reverse()){
+   const card=append(e('div',undefined,'ws-card'),e('h3',r.date+' · '+r.projects.map(x=>x.code).join(', ')),e('p',r.note||''));
+   if(r.lines.some(l=>l.verified===null))card.append(e('p','* 미입고 미확인분을 차감하지 않은 부족량입니다.'));
+   if(r.lines.length)card.append(table(['품목 / 규격','필요','실측재고','확인 미입고','부족','실제 발주','발주일','예상 입고'],r.lines.map(l=>[l.label,moneyless(l.required,l.unit),moneyless(l.stock,l.unit),moneyless(l.verified,l.unit),moneyless(l.shortage,l.unit)+(l.verified===null?'*':''),moneyless(orderTotal(l),l.unit),lineOrders(l).map(o=>o.date).join(' / ')||'—',lineOrders(l).map(o=>o.eta||'미정').join(' / ')||'미정'])));
+   else card.append(e('p','추가 필요품 없음으로 검토'));
+   card.append(btn('검토 근거 보기',()=>reviewDetails(r)));if(r.lines.length)card.append(btn('추가 발주 기록',()=>orderDialog(r)));panel.append(card)
+  }
+  if(!db.reviews.length)panel.append(empty('발주 검토 기록이 없습니다.'));
+ }else if(purchaseTab==='material'){
+  panel.append(append(e('div',undefined,'ws-actions'),btn('품목 추가',()=>materialDialog(),'primary'),btn('Excel용 CSV',()=>csv('품목재고-'+today()+'.csv',['품목','규격','단위','공급처','실측재고','실측일','리드타임(일)'],db.materials.map(m=>[m.name,m.spec,m.unit,db.suppliers.find(s=>s.id===m.supplier)?.name||'',m.stock,m.stockDate,m.lead])))));
+  row('수량은 마지막 실제 확인값입니다. 발주 수량과 예상 입고일을 실재고에 자동 합산하지 않습니다.');
+  panel.append(db.materials.length?table(['품목','규격 / 사양','단위','공급처','실측 재고','실측일','리드타임',''],db.materials.map(m=>[m.name,m.spec,m.unit,db.suppliers.find(s=>s.id===m.supplier)?.name||'미지정',moneyless(m.stock,m.unit),m.stockDate||'미확인',m.lead===null?'미정':m.lead+'일',btn('수정',()=>materialDialog(m))])):empty('품목을 먼저 등록하세요.'));
+ }else{
+  panel.append(btn('공급처 추가',()=>supplierDialog(),'primary'));
+  panel.append(db.suppliers.length?table(['공급처','품목','담당자','연락처','이메일 / 비고',''],db.suppliers.map(s=>[s.name,s.items,s.contact,s.phone,s.note,btn('수정',()=>supplierDialog(s))])):empty('공급처가 없습니다.'));
+ }
+}
+function supplierDialog(s){
+ const d=dialog(s?'공급처 수정':'공급처 등록'),name=input(d,'공급처명',s?.name||''),items=input(d,'취급 품목',s?.items||''),contact=input(d,'담당자',s?.contact||''),phone=input(d,'연락처',s?.phone||''),notes=input(d,'이메일 / 비고',s?.note||'','textarea');
+ controls(d,async()=>{if(!name.value.trim()){alert('공급처명을 입력하세요.');return false}const next=clone(db),obj={id:s?.id||crypto.randomUUID(),name:name.value.trim(),items:items.value.trim(),contact:contact.value.trim(),phone:phone.value.trim(),note:notes.value.trim()};next.suppliers=s?next.suppliers.map(x=>x.id===s.id?obj:x):[...next.suppliers,obj];return saveDB(next)})
+}
+function materialDialog(m){
+ const d=dialog(m?'품목 수정 / 재고 실측':'품목 등록'),g=e('div',undefined,'ws-grid');d.append(g);
+ const name=input(g,'품목명',m?.name||''),spec=input(g,'규격 / 모델 / 브랜드',m?.spec||''),unit=input(g,'수량 단위',m?.unit||'EA','text',{choices:['EA','BOX','M','SET','기타']}),supplier=input(g,'공급처',m?.supplier||'','text',{choices:[{label:'미지정',value:''},...db.suppliers.map(s=>({label:s.name,value:s.id}))]}),stock=input(g,'실측 재고 (미확인은 공란)',m?.stock??'','number',{min:0,step:'any'}),stockDate=input(g,'재고 확인일',m?.stockDate||'','date'),lead=input(g,'통상 배송기간 (일)',m?.lead??'','number',{min:0,step:1});
+ controls(d,async()=>{if(!name.value.trim()||stock.value!==''&&(!numeric(qty(stock.value))||!validDate(stockDate.value)||stockDate.value>today())||lead.value!==''&&(!Number.isInteger(qty(lead.value))||!numeric(qty(lead.value)))){alert('품목명, 재고 확인일, 유효한 수량 및 배송기간을 입력하세요.');return false}
+ if(m&&unit.value!==m.unit&&db.reviews.some(r=>r.lines.some(l=>l.material===m.id))){alert('기존 발주 이력의 단위를 보호하기 위해 새 품목으로 등록하세요.');return false}
+ const next=clone(db),obj={id:m?.id||crypto.randomUUID(),name:name.value.trim(),spec:spec.value.trim(),unit:unit.value,supplier:supplier.value,stock:qty(stock.value),stockDate:stock.value===''?'':stockDate.value,lead:qty(lead.value)};next.materials=m?next.materials.map(x=>x.id===m.id?obj:x):[...next.materials,obj];return saveDB(next)})
+}
+function reviewDetails(r){
+ const d=dialog(r.date+' · 검토 근거');d.append(e('p','검토 대상은 저장 당시의 정보입니다. 이후 프로젝트 변경과 별개로 보존됩니다.'));
+ d.append(table(['프로젝트','고객사','납기','제품'],r.projects.map(p=>[p.code,p.customer,p.due,p.products.map(c=>c.product+' '+c.spec+' × '+c.qty).join(' / ')])),e('p',r.note||''));
+ d.append(btn('닫기',()=>d.close()))
+}
+function orderDialog(r){
+ const d=dialog(r.date+' · 추가 발주 기록'),material=input(d,'검토 품목','', 'text',{choices:[{label:'선택',value:''},...r.lines.map(l=>({label:l.label+' ['+l.unit+']',value:l.material}))]}),quantity=input(d,'실제 발주 수량','','number',{min:0,step:'any'}),date=input(d,'발주일',today(),'date'),eta=input(d,'예상 입고일 (선택)','','date'),notes=input(d,'비고','','textarea');
+ function estimate(){const m=db.materials.find(m=>m.id===material.value);if(m?.lead!==null&&m?.lead!==undefined&&validDate(date.value))eta.value=offset(date.value,m.lead)}
+ material.onchange=date.onchange=estimate;
+ controls(d,async()=>{if(!material.value||!numeric(qty(quantity.value))||qty(quantity.value)<=0||!validDate(date.value)||date.value>today()||date.value<r.date||eta.value&&(!validDate(eta.value)||eta.value<date.value)){alert('품목, 주문 수량, 검토일 이후 발주일, 예상 입고일을 확인하세요.');return false}
+ const next=clone(db),line=next.reviews.find(x=>x.id===r.id).lines.find(l=>l.material===material.value);
+ (line.orders??=[]).push({qty:qty(quantity.value),date:date.value,eta:eta.value,note:notes.value.trim()});
+ return saveDB(next)
+ })
+}
+function reviewDialog(){
+ const candidates=sorted(db.projects.filter(p=>!p.planned&&unshipped(p)));
+ if(!candidates.length){alert('검토할 수주 확정 미출고 프로젝트가 없습니다.');return}
+ const d=dialog('발주 검토 기록'),date=input(d,'검토일',today(),'date'),selected=[],box=e('div',undefined,'ws-card');d.append(e('h3','검토 대상 프로젝트'),e('p','이전 검토 건도 아직 출고 전이면 기본 포함됩니다. 현재 필요한 수량을 기준으로 다시 검토하세요.'),box);
+ for(const p of candidates){const check=input(box,p.code+' · '+p.customer+' · '+formatDate(p),true,'checkbox');check.parentElement.style.display='flex';selected.push({p,check})}
+ const noNeed=input(d,'추가 필요품 없음 (품목 입력 없이 검토 완료)',false,'checkbox'),linebox=e('div',undefined,'ws-review-list'),entries=[];
+ d.append(e('h3','품목별 필요량과 발주 수량'),e('p','선택한 모든 프로젝트의 필요량을 합산하여 입력합니다. 미입고 확정분은 실제 재고에 포함되지 않은, 공급처에서 확인한 수량만 적으세요. 미입고 여부를 모르면 공란으로 두세요. 확인되지 않은 주문은 재고에 더하지 않고 실측 재고만으로 부족량을 계산합니다.'),linebox);
+ function addLine(){
+  if(!db.materials.length){alert('품목·재고 메뉴에서 품목을 등록한 후 검토하세요.');return}
+  const card=e('div',undefined,'ws-child'),g=e('div',undefined,'ws-grid');card.append(g);
+  const mat=input(g,'품목','', 'text',{choices:[{label:'선택',value:''},...db.materials.map(m=>({label:m.name+' '+m.spec+' ['+m.unit+']',value:m.id}))]}),need=input(g,'총 필요수량','','number',{min:0,step:'any'}),stock=input(g,'이번 실측 재고','','number',{min:0,step:'any'}),verified=input(g,'확인된 미입고량 (없으면 0)','','number',{min:0,step:'any'}),order=input(g,'실제 발주량 (미발주 시 공란)','','number',{min:0,step:'any'}),orderDate=input(g,'실제 발주일','','date'),eta=input(g,'예상 입고일 (실제 입고 아님)','','date'),short=e('p','부족량: 확인 필요','ws-danger');
+  function update(){const a=qty(need.value),b=qty(stock.value),c=qty(verified.value),m=db.materials.find(x=>x.id===mat.value);short.textContent='부족량: '+(a!==null&&b!==null&&numeric(a)&&numeric(b)&& (c===null||numeric(c))?calcShortage(a,b,c)+' '+(m?.unit||'')+(c===null?' (미입고 미확인분 미반영)':''):'확인 필요');if(orderDate.value&&m?.lead!==null&&m?.lead!==undefined&&!eta.value&&validDate(orderDate.value))eta.value=offset(orderDate.value,m.lead)}
+  [need,stock,verified,orderDate,mat].forEach(x=>x.oninput=update);
+  const item={mat,need,stock,verified,order,orderDate,eta};entries.push(item);card.append(short,btn('품목행 제거',()=>{entries.splice(entries.indexOf(item),1);card.remove()}));linebox.append(card)
+ }
+ d.append(btn('＋ 품목행 추가',addLine));const notes=input(d,'검토 근거·비고', '', 'textarea');
+ controls(d,async()=>{
+  const targets=selected.filter(x=>x.check.checked).map(x=>x.p);
+  if(!validDate(date.value)||date.value>today()||!targets.length||(!entries.length&&!noNeed.checked)||(entries.length&&noNeed.checked)){alert('검토 날짜, 대상 프로젝트와 품목 또는 필요품 없음 여부를 확인하세요.');return false}
+  const lines=[];for(const x of entries){const m=db.materials.find(m=>m.id===x.mat.value),required=qty(x.need.value),stock=qty(x.stock.value),verified=qty(x.verified.value),ordered=qty(x.order.value);
+   if(!m||required===null||!numeric(required)||[stock,verified,ordered].some(v=>v!==null&&!numeric(v))||ordered>0&&(!validDate(x.orderDate.value)||x.orderDate.value>today())||x.orderDate.value&&(!ordered||!validDate(x.orderDate.value))||x.eta.value&&(!x.orderDate.value||!validDate(x.eta.value)||x.eta.value<x.orderDate.value)||lines.some(l=>l.material===m.id)){alert('품목 중복, 수량, 실제 발주일 또는 예정 입고일을 확인하세요.');return false}
+   lines.push({material:m.id,label:m.name+' '+m.spec,unit:m.unit,required,stock,verified,shortage:calcShortage(required,stock,verified),ordered,orderDate:x.orderDate.value,eta:x.eta.value})
+  }
+  if(lines.some(l=>l.shortage===null)){alert('실측재고가 확인되지 않았습니다. 이번 검토에서 실측 수량을 입력해주세요. 미입고 여부는 모르면 공란으로 남겨도 됩니다.');return false}
+  const next=clone(db);next.reviews.push({id:crypto.randomUUID(),date:date.value,projects:targets.map(p=>({id:p.id,code:p.code,customer:p.customer,due:formatDate(p),fingerprint:fingerprint(p),products:p.children.filter(c=>!c.dates.ship).map(c=>({product:c.product,spec:c.spec,qty:c.qty}))})),lines,note:notes.value.trim()});
+  for(const l of lines){const m=next.materials.find(m=>m.id===l.material);if(l.stock!==null&&(!m.stockDate||date.value>=m.stockDate)){m.stock=l.stock;m.stockDate=date.value}}
+  return saveDB(next)
+ },'검토 기록 저장')
+}
+setInterval(()=>{if(page!=='memo'&&!popup&&!loading&&revision)render()},60000);
+window.addEventListener('beforeunload',ev=>{if(loading){ev.preventDefault();ev.returnValue=''}});
+})();
