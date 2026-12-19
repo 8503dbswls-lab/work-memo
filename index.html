@@ -1,6 +1,7 @@
 <!doctype html><html lang=ko><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>하루 업무노트</title>
 <style>
 *{box-sizing:border-box}body{margin:0 auto;max-width:680px;background:#f4f6f5;color:#203938;font:14px/1.55 "Malgun Gothic",sans-serif;padding:16px}header,nav,form,article,footer{display:flex;align-items:center;gap:7px}header{justify-content:space-between}h1{font-size:20px;margin:0}small,p{color:#596e6d;font-size:12px;margin:3px 0}button,input,select{font:inherit;color:inherit;border:1px solid #d7e1de;background:white;padding:8px;border-radius:9px;min-width:0}button{cursor:pointer;font-size:13px;white-space:nowrap}button:hover{border-color:#12867a}.on,form button{background:#14675c;color:white;border-color:transparent}nav{margin:15px 0 9px}nav button,form input{flex:1}form input{padding:11px}form button{padding:12px}article{background:white;border:1px solid #e1e7e5;border-radius:12px;margin:6px 0;padding:7px}article button{border:0;text-align:left;white-space:normal;overflow-wrap:anywhere;flex:1;font-size:15px;padding:4px}input[type=checkbox]{width:19px;height:19px;accent-color:#147568;flex:none;cursor:pointer}h3{font-size:13px;margin:16px 0 6px;color:#466461}del{color:#687c78}b{color:#bd4421;font-size:12px}dialog{border:0;border-radius:16px;width:min(94%,390px);color:inherit}dialog::backdrop{background:#142d3055}label{display:block;margin:10px 0;font-size:13px}label>* ,#query{display:block;width:100%;margin-top:4px}footer{margin:16px 0;flex-wrap:wrap}#info{margin:14px 0}progress{width:100%;accent-color:#14675c;height:7px}summary{cursor:pointer}#warn{color:#ab3524}
+textarea{font:inherit;color:inherit;border:1px solid #d7e1de;background:white;padding:8px;border-radius:9px;resize:vertical}p.note{white-space:pre-wrap;overflow-wrap:anywhere}
 </style>
 <section id=gate><h1>하루 업무노트</h1><p>WorkMemo · 이메일 로그인</p>
 <details id=settings><summary>이 PC의 연결 설정</summary>
@@ -22,11 +23,11 @@
 <nav><button id=current>진행 목록</button><button id=archive>완료 이력</button></nav>
 <input id=query placeholder="업무명 · 요청자 · 날짜 검색" style="display:none">
 <main></main>
-<details><summary>기록 관리 · 사용법</summary><p>업무명을 누르면 지시 시각, 요청자, 마감과 상태를 수정할 수 있습니다. 체크를 풀면 완료 시각이 지워지고 진행 목록으로 돌아갑니다. 날짜와 시간은 PC 기준입니다.</p><p>동기화는 온라인에서 작동합니다. 백업은 이 PC에 저장됩니다.</p>
+<details><summary>기록 관리 · 사용법</summary><p>업무명을 누르면 지시 시각, 요청자, 마감과 상태를 수정할 수 있습니다. 체크를 풀면 완료 시각이 지워지고 진행 목록으로 돌아갑니다. 날짜와 시간은 PC 기준입니다. 기존 기록의 확인되지 않은 시각은 미확인으로 표시합니다. 상세 보기에서 업무별 세부사항을 확인할 수 있습니다.</p><p>동기화는 온라인에서 작동합니다. 백업은 이 PC에 저장됩니다.</p>
 <footer><button id=backup>백업 저장</button><button id=restore>첫 기록 가져오기</button><input type=file id=file hidden accept=".json"></footer></details>
-<dialog id=edit><h1>업무 상세</h1><label>업무명<input id=titleBox></label><label>업무 지시 일시<input type=datetime-local id=start></label><label>요청자<input id=person></label><label>처리 순서<select id=priority><option>진행 중</option><option>긴급</option><option>일반</option><option>회신 대기</option></select></label><label>마감 일시<input type=datetime-local id=due></label><label id=endLabel>완료 일시<input type=datetime-local id=end></label><footer><button id=save class=on>저장</button><button onclick="edit.close()">취소</button></footer></dialog>
+<dialog id=edit><h1>업무 상세</h1><label>업무명<input id=titleBox></label><label>세부사항<textarea id=noteBox rows=4 placeholder="규격, 수량, 전달사항, 요청 내용"></textarea></label><label>업무 지시 일시 (미확인 시 비워두기)<input type=datetime-local id=start></label><label>요청자<input id=person></label><label>처리 순서<select id=priority><option>진행 중</option><option>긴급</option><option>일반</option><option>회신 대기</option><option>추후 진행</option></select></label><label>마감 일시<input type=datetime-local id=due></label><label id=endLabel>완료 일시 (미확인 시 비워두기)<input type=datetime-local id=end></label><footer><button id=save class=on>저장</button><button onclick="edit.close()">취소</button></footer></dialog>
 </section><script>
-const $=s=>document.getElementById(s), key='daily-work-v1:'+location.pathname, now=()=>{let d=new Date;return new Date(+d-d.getTimezoneOffset()*60000).toISOString().slice(0,16)}, day=()=>now().slice(0,10), fmt=s=>s.replace('T',' '),rank=['진행 중','긴급','일반','회신 대기']
+const $=s=>document.getElementById(s), key='daily-work-v1:'+location.pathname, now=()=>{let d=new Date;return new Date(+d-d.getTimezoneOffset()*60000).toISOString().slice(0,16)}, day=()=>now().slice(0,10), fmt=s=>String(s??'').replace('T',' '),dateFmt=s=>!s||s==='unknown'?'미확인':fmt(s),rank=['진행 중','긴급','일반','회신 대기']
 let data=[],raw,historyMode=false,wide=false,item,main=document.querySelector('main')
 let session,base,api,rev,busy=false
 host.value='https://kixdwmfewvbiwwcrbzmx.supabase.co';pub.value='sb_publishable_9ATHhB-1Q3hO-1mo_9aHWg_j1M6pRTq';settings.hidden=true
@@ -115,9 +116,9 @@ async function commit(next){
 }
 window.onbeforeunload=e=>{if(busy&&state.textContent==='저장 중…'){e.preventDefault();e.returnValue=''}}
 function add(parent,tag,value){let e=document.createElement(tag);e.textContent=value;parent.append(e);return e}
-function change(t){item=t;titleBox.value=t.name;start.value=t.start;person.value=t.person;priority.value=t.priority;due.value=t.due;end.value=t.end;endLabel.style.display=t.end?'block':'none';edit.showModal()}
-save.onclick=async()=>{if(!titleBox.value.trim()||!start.value||(item.end&&(!end.value||end.value<start.value)))return alert('업무명과 지시·완료 순서를 확인하세요.');if(await commit(data.map(t=>t===item?{name:titleBox.value.trim(),start:start.value,person:person.value,priority:priority.value,due:due.value,end:end.value}:t)))edit.close()}
-quick.onsubmit=async e=>{e.preventDefault();if(!task.value.trim())return;historyMode=false;query.value='';if(await commit([...data,{name:task.value.trim(),start:now(),person:'',priority:'일반',due:'',end:''}]))task.value='';task.focus()}
+function change(t){item=t;titleBox.value=t.name;start.value=t.start;person.value=t.person;noteBox.value=t.note||'';priority.value=t.later==='yes'?'추후 진행':t.priority;due.value=t.due;end.value=t.end==='unknown'?'':t.end;endLabel.style.display=t.end?'block':'none';edit.showModal()}
+save.onclick=async()=>{if(!titleBox.value.trim()||(item.end&&start.value&&end.value&&end.value<start.value))return alert('업무명과 지시·완료 순서를 확인하세요.');if(await commit(data.map(t=>t===item?{...t,name:titleBox.value.trim(),note:noteBox.value.trim(),start:start.value,person:person.value,priority:priority.value==='추후 진행'?'일반':priority.value,later:priority.value==='추후 진행'?'yes':'',due:due.value,end:t.end?(end.value||'unknown'):''}:t)))edit.close()}
+quick.onsubmit=async e=>{e.preventDefault();if(!task.value.trim())return;historyMode=false;query.value='';if(await commit([...data,{name:task.value.trim(),start:now(),person:'',priority:'일반',note:'',later:'',due:'',end:''}]))task.value='';task.focus()}
 function draw(){
 let open=data.filter(t=>!t.end),closed=data.filter(t=>t.end).sort((a,b)=>b.end.localeCompare(a.end)),today=closed.filter(t=>t.end.startsWith(day()))
 info.textContent=day()+'　·　남은 일 '+open.length+'　·　오늘 완료 '+today.length
@@ -129,19 +130,20 @@ list=list.filter(t=>Object.values(t).map(fmt).join(' ').toLowerCase().includes(q
 if(!list.length)return
 add(main,'h3',name+'  ·  '+list.length)
 for(let t of list){let row=add(main,'article',''),c=add(row,'input','');c.type='checkbox';c.checked=!!t.end;c.setAttribute('aria-label',t.name+' 완료')
-c.onchange=()=>{if(!t.end&&now()<t.start){c.checked=false;return alert('지시 시각이 현재보다 늦습니다.')}commit(data.map(x=>x===t?{...x,end:t.end?'':now()}:x))}
+c.onchange=()=>{if(!t.end&&t.start&&now()<t.start){c.checked=false;return alert('지시 시각이 현재보다 늦습니다.')}commit(data.map(x=>x===t?{...x,end:t.end?'':now()}:x))}
 let btn=add(row,'button','');btn.onclick=()=>change(t)
 add(btn,t.end?'del':'span',t.name)
 if(!t.end&&t.due)add(btn,t.due<=now()?'b':'p',(t.due<=now()?'  기한 도래 · ':'마감 ')+fmt(t.due))
-if(wide||t.end)add(btn,'p','지시 '+fmt(t.start)+(t.person?' · '+t.person:''))
-if(t.end)add(btn,'p','완료 '+fmt(t.end))
+if(wide||t.end)add(btn,'p','지시 '+dateFmt(t.start)+(t.person?' · '+t.person:''))
+if(t.end)add(btn,'p','완료 '+dateFmt(t.end))
+if(wide&&t.note)add(btn,'p',t.note).className='note'
 }}
-if(historyMode){for(let date of new Set(closed.map(t=>t.end.slice(0,10))))section(date,closed.filter(t=>t.end.startsWith(date)))}
-else{for(let r of rank)section(r,open.filter(t=>t.priority===r).sort((a,b)=>(a.due||'z').localeCompare(b.due||'z')));section('오늘 완료',today)}
+if(historyMode){let dated=closed.filter(t=>t.end!=='unknown');for(let date of new Set(dated.map(t=>t.end.slice(0,10))))section(date,dated.filter(t=>t.end.startsWith(date)));section('완료 일시 미확인',closed.filter(t=>t.end==='unknown'))}
+else{for(let r of rank)section(r,open.filter(t=>t.priority===r&&t.later!=='yes').sort((a,b)=>(a.due||'z').localeCompare(b.due||'z')));section('추후 진행',open.filter(t=>t.later==='yes'));section('오늘 완료',today)}
 if(!main.children.length)add(main,'h3',query.value?'검색 결과가 없습니다.':historyMode?'완료한 업무가 여기에 쌓입니다.':'업무를 추가하면 여기에 표시됩니다.')
 }
 current.onclick=()=>{historyMode=false;query.value='';draw()};archive.onclick=()=>{historyMode=true;query.value='';draw()};expand.onclick=()=>{wide=!wide;query.value='';draw()};query.oninput=draw
 backup.onclick=()=>{let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));a.download='업무노트-'+day()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
-restore.onclick=()=>file.click();file.onchange=async()=>{try{let before=rev;let list=JSON.parse(await file.files[0].text());if(!Array.isArray(list)||!list.every(t=>['name','person','start','end','due'].every(k=>typeof t[k]==='string')&&t.start&&rank.includes(t.priority)))throw Error();file.value='';if(before!==rev||busy)return alert('새로고침 후 다시 시도하세요.');if(data.length)return alert('기존 기록 보호를 위해 빈 계정에서만 가져올 수 있습니다.');if(confirm('클라우드에 백업 '+list.length+'건을 올릴까요?'))commit(list)}catch{alert('백업 파일을 확인하세요.')}file.value=''}
+restore.onclick=()=>file.click();file.onchange=async()=>{try{let before=rev;let list=JSON.parse(await file.files[0].text());if(!Array.isArray(list)||!list.every(t=>['name','person','start','end','due'].every(k=>typeof t[k]==='string')&&rank.includes(t.priority)&&(t.note===undefined||typeof t.note==='string')&&(t.later===undefined||typeof t.later==='string')))throw Error();file.value='';if(before!==rev||busy)return alert('새로고침 후 다시 시도하세요.');if(data.length)return alert('기존 기록 보호를 위해 빈 계정에서만 가져올 수 있습니다.');if(confirm('클라우드에 백업 '+list.length+'건을 올릴까요?'))commit(list)}catch{alert('백업 파일을 확인하세요.')}file.value=''}
 draw();setInterval(()=>{if(!busy&&!edit.open)draw()},30000)
 </script></html>
