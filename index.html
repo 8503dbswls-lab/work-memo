@@ -1,0 +1,147 @@
+<!doctype html><html lang=ko><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>하루 업무노트</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;max-width:680px;background:#f4f6f5;color:#203938;font:14px/1.55 "Malgun Gothic",sans-serif;padding:16px}header,nav,form,article,footer{display:flex;align-items:center;gap:7px}header{justify-content:space-between}h1{font-size:20px;margin:0}small,p{color:#596e6d;font-size:12px;margin:3px 0}button,input,select{font:inherit;color:inherit;border:1px solid #d7e1de;background:white;padding:8px;border-radius:9px;min-width:0}button{cursor:pointer;font-size:13px;white-space:nowrap}button:hover{border-color:#12867a}.on,form button{background:#14675c;color:white;border-color:transparent}nav{margin:15px 0 9px}nav button,form input{flex:1}form input{padding:11px}form button{padding:12px}article{background:white;border:1px solid #e1e7e5;border-radius:12px;margin:6px 0;padding:7px}article button{border:0;text-align:left;white-space:normal;overflow-wrap:anywhere;flex:1;font-size:15px;padding:4px}input[type=checkbox]{width:19px;height:19px;accent-color:#147568;flex:none;cursor:pointer}h3{font-size:13px;margin:16px 0 6px;color:#466461}del{color:#687c78}b{color:#bd4421;font-size:12px}dialog{border:0;border-radius:16px;width:min(94%,390px);color:inherit}dialog::backdrop{background:#142d3055}label{display:block;margin:10px 0;font-size:13px}label>* ,#query{display:block;width:100%;margin-top:4px}footer{margin:16px 0;flex-wrap:wrap}#info{margin:14px 0}progress{width:100%;accent-color:#14675c;height:7px}summary{cursor:pointer}#warn{color:#ab3524}
+</style>
+<section id=gate><h1>하루 업무노트</h1><p>WorkMemo · 이메일 로그인</p>
+<details id=settings><summary>이 PC의 연결 설정</summary>
+<label>Supabase 프로젝트 주소<input id=host placeholder="https://xxxxx.supabase.co"></label>
+<label>공개 키<input id=pub placeholder="sb_publishable_…"></label></details>
+<label>이메일<input type=email id=mail autocomplete=username></label>
+<label>비밀번호<input type=password id=pw autocomplete=current-password></label>
+<button class=on id=login>로그인</button><details id=reset><summary style="margin-top:16px">처음 비밀번호 설정 · 재설정</summary>
+<p>위에 이메일을 입력하고 인증번호를 요청하세요. 이메일에 숫자가 표시되도록 Supabase의 Reset Password 템플릿에 {{ .Token }}이 있어야 합니다.</p>
+<button id=sendCode>인증번호 받기</button>
+<label>이메일 인증번호<input id=otpBox inputmode=numeric autocomplete=one-time-code></label>
+<label>새 비밀번호 (12자 이상)<input type=password id=newPass autocomplete=new-password></label>
+<label>새 비밀번호 확인<input type=password id=repeatPass autocomplete=new-password></label>
+<button class=on id=setPass>비밀번호 설정</button></details><p id=msg role=alert></p></section>
+<section hidden id=desk><footer><button id=sync>새로고침</button><button id=logout>로그아웃</button></footer><p id=state role=status></p>
+<header><h1>하루 업무노트</h1><button id=expand>상세 보기</button></header>
+<div id=info></div><form id=quick><input id=task placeholder="새 업무 입력 후 Enter" required autocomplete=off><button>＋ 추가</button></form>
+<p id=warn role=alert></p>
+<nav><button id=current>진행 목록</button><button id=archive>완료 이력</button></nav>
+<input id=query placeholder="업무명 · 요청자 · 날짜 검색" style="display:none">
+<main></main>
+<details><summary>기록 관리 · 사용법</summary><p>업무명을 누르면 지시 시각, 요청자, 마감과 상태를 수정할 수 있습니다. 체크를 풀면 완료 시각이 지워지고 진행 목록으로 돌아갑니다. 날짜와 시간은 PC 기준입니다.</p><p>동기화는 온라인에서 작동합니다. 백업은 이 PC에 저장됩니다.</p>
+<footer><button id=backup>백업 저장</button><button id=restore>첫 기록 가져오기</button><input type=file id=file hidden accept=".json"></footer></details>
+<dialog id=edit><h1>업무 상세</h1><label>업무명<input id=titleBox></label><label>업무 지시 일시<input type=datetime-local id=start></label><label>요청자<input id=person></label><label>처리 순서<select id=priority><option>진행 중</option><option>긴급</option><option>일반</option><option>회신 대기</option></select></label><label>마감 일시<input type=datetime-local id=due></label><label id=endLabel>완료 일시<input type=datetime-local id=end></label><footer><button id=save class=on>저장</button><button onclick="edit.close()">취소</button></footer></dialog>
+</section><script>
+const $=s=>document.getElementById(s), key='daily-work-v1:'+location.pathname, now=()=>{let d=new Date;return new Date(+d-d.getTimezoneOffset()*60000).toISOString().slice(0,16)}, day=()=>now().slice(0,10), fmt=s=>s.replace('T',' '),rank=['진행 중','긴급','일반','회신 대기']
+let data=[],raw,historyMode=false,wide=false,item,main=document.querySelector('main')
+let session,base,api,rev,busy=false
+host.value='https://kixdwmfewvbiwwcrbzmx.supabase.co';pub.value='sb_publishable_9ATHhB-1Q3hO-1mo_9aHWg_j1M6pRTq';settings.hidden=true
+async function request(path,body,method=body?'POST':'GET'){
+ const headers={apikey:api,'Content-Type':'application/json'}
+ if(path.startsWith('/rest')){headers.Authorization='Bearer '+session.access_token;headers.Prefer='return=representation'}
+ let r=await fetch(base+path,{method,headers,body:JSON.stringify(body),cache:'no-store',signal:AbortSignal.timeout(15000)})
+ if(!r.ok)throw Error(String(r.status))
+ return r.json()
+}
+const table='/rest/v1/memo_v2'
+async function token(){
+ if(Date.now()>session.until-90000)await authenticate('refresh_token',{refresh_token:session.refresh_token})
+}
+async function authenticate(mode,payload){
+ let s=await request('/auth/v1/token?grant_type='+mode,payload)
+ session={...s,until:Date.now()+s.expires_in*1000}
+}
+function lock(on){busy=on;main.inert=quick.inert=on;save.disabled=restore.disabled=logout.disabled=sync.disabled=on}
+function stamp(){state.textContent='동기화 확인 · '+new Date().toLocaleTimeString('ko-KR')}
+async function read(initial=false){
+ let rows=await request(table+'?select=rev')
+ if(!rows.length&&initial)rows=await request(table,{items:[]})
+ if(rows.length!==1)throw Error('row')
+ if(rows[0].rev!==rev){
+ let [row]=await request(table+'?select=rev,items')
+ if(!Array.isArray(row.items))throw Error()
+ data=row.items;rev=row.rev;draw()
+ }
+ stamp()
+}
+login.onclick=async()=>{
+ if(login.disabled)return
+ base=host.value.trim().replace(/\/$/,'');api=pub.value.trim()
+ if(!/^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(base)||!/^sb_publishable_[\w-]+$/.test(api)){settings.open=true;msg.textContent='프로젝트 URL과 공개 키를 확인하세요.';return}
+ login.disabled=true;msg.textContent='연결 중…'
+ try{
+ await authenticate('password',{email:mail.value.trim(),password:pw.value})
+ pw.value='';await read(true)
+ 
+ gate.hidden=true;desk.hidden=false;task.focus()
+ }catch(e){msg.textContent=session?'저장소 연결 실패 · SQL 설정과 네트워크를 확인하세요.':'로그인 실패 · 계정과 연결 설정을 확인하세요.';session=null}
+ finally{login.disabled=false}
+}
+async function recoverPass(sendOnly){
+ const email=mail.value.trim()
+ if(!email||!mail.checkValidity()){msg.textContent='위에 이메일을 입력하세요.';return}
+ if(!sendOnly&&(!/^\d{6,10}$/.test(otpBox.value.trim())||newPass.value.length<12||newPass.value!==repeatPass.value)){msg.textContent='인증번호와 두 비밀번호가 일치하는지 확인하세요. 비밀번호는 12자 이상입니다.';return}
+ sendCode.disabled=setPass.disabled=login.disabled=true
+ base=host.value;api=pub.value;msg.textContent='처리 중…'
+ try{
+ if(sendOnly){await request('/auth/v1/recover',{email});msg.textContent='메일함에서 최신 인증번호를 확인하세요.';return}
+ const result=await request('/auth/v1/verify',{email,token:otpBox.value.trim(),type:'recovery'})
+ if(!result.access_token)throw Error()
+ const headers={apikey:api,Authorization:'Bearer '+result.access_token,'Content-Type':'application/json'}
+ const r=await fetch(base+'/auth/v1/user',{method:'PUT',headers,body:JSON.stringify({password:newPass.value}),signal:AbortSignal.timeout(15000)})
+ if(!r.ok)throw Error(String(r.status))
+ newPass.value=repeatPass.value=otpBox.value=pw.value=''
+ reset.open=false;msg.textContent='설정 완료. 위에 새 비밀번호를 입력하고 로그인하세요.'
+ }catch(e){msg.textContent=e.message==='429'?'요청 한도에 도달했습니다. 나중에 다시 시도하세요.':sendOnly?'메일 요청 실패 · 연결과 이메일을 확인하세요.':'설정 실패 · 최신 인증번호와 비밀번호를 확인하세요.'}
+ finally{sendCode.disabled=setPass.disabled=login.disabled=false}
+}
+sendCode.onclick=()=>recoverPass(true)
+setPass.onclick=()=>recoverPass(false)
+pw.onkeydown=e=>{if(e.key==='Enter')login.click()}
+logout.onclick=()=>{session=null;location.reload()}
+async function refresh(){
+ if(!session||busy||edit.open||desk.hidden)return
+ lock(true)
+ try{await token();await read()}catch{state.textContent='연결 실패 · 최신 상태 미확인. 새로고침 또는 다시 로그인하세요.'}
+ finally{lock(false)}
+}
+sync.onclick=()=>refresh()
+setInterval(()=>{if(!document.hidden)refresh()},20000)
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()})
+async function commit(next){
+ if(busy||!session)return false
+ lock(true);state.textContent='저장 중…';warn.textContent=''
+ try{
+ await token()
+ let rows=await request(table+'?rev=eq.'+rev,{rev:crypto.randomUUID(),items:next},'PATCH')
+ if(!rows.length){await read();edit.close();warn.textContent='다른 PC에서 변경되어 최신 목록을 불러왔어요. 방금 수정은 다시 입력하세요.';alert(warn.textContent);return false}
+ rev=rows[0].rev;data=rows[0].items;stamp();draw();return true
+ }catch{state.textContent='저장 확인 실패 · 새로고침 후 확인하세요.';draw();alert(state.textContent);return false}
+ finally{lock(false)}
+}
+window.onbeforeunload=e=>{if(busy&&state.textContent==='저장 중…'){e.preventDefault();e.returnValue=''}}
+function add(parent,tag,value){let e=document.createElement(tag);e.textContent=value;parent.append(e);return e}
+function change(t){item=t;titleBox.value=t.name;start.value=t.start;person.value=t.person;priority.value=t.priority;due.value=t.due;end.value=t.end;endLabel.style.display=t.end?'block':'none';edit.showModal()}
+save.onclick=async()=>{if(!titleBox.value.trim()||!start.value||(item.end&&(!end.value||end.value<start.value)))return alert('업무명과 지시·완료 순서를 확인하세요.');if(await commit(data.map(t=>t===item?{name:titleBox.value.trim(),start:start.value,person:person.value,priority:priority.value,due:due.value,end:end.value}:t)))edit.close()}
+quick.onsubmit=async e=>{e.preventDefault();if(!task.value.trim())return;historyMode=false;query.value='';if(await commit([...data,{name:task.value.trim(),start:now(),person:'',priority:'일반',due:'',end:''}]))task.value='';task.focus()}
+function draw(){
+let open=data.filter(t=>!t.end),closed=data.filter(t=>t.end).sort((a,b)=>b.end.localeCompare(a.end)),today=closed.filter(t=>t.end.startsWith(day()))
+info.textContent=day()+'　·　남은 일 '+open.length+'　·　오늘 완료 '+today.length
+current.className=historyMode?'':'on';archive.className=historyMode?'on':''
+query.style.display=wide||historyMode?'block':'none';expand.textContent=wide?'간단히':'상세 보기'
+main.replaceChildren()
+function section(name,list){
+list=list.filter(t=>Object.values(t).map(fmt).join(' ').toLowerCase().includes(query.value.trim().toLowerCase()))
+if(!list.length)return
+add(main,'h3',name+'  ·  '+list.length)
+for(let t of list){let row=add(main,'article',''),c=add(row,'input','');c.type='checkbox';c.checked=!!t.end;c.setAttribute('aria-label',t.name+' 완료')
+c.onchange=()=>{if(!t.end&&now()<t.start){c.checked=false;return alert('지시 시각이 현재보다 늦습니다.')}commit(data.map(x=>x===t?{...x,end:t.end?'':now()}:x))}
+let btn=add(row,'button','');btn.onclick=()=>change(t)
+add(btn,t.end?'del':'span',t.name)
+if(!t.end&&t.due)add(btn,t.due<=now()?'b':'p',(t.due<=now()?'  기한 도래 · ':'마감 ')+fmt(t.due))
+if(wide||t.end)add(btn,'p','지시 '+fmt(t.start)+(t.person?' · '+t.person:''))
+if(t.end)add(btn,'p','완료 '+fmt(t.end))
+}}
+if(historyMode){for(let date of new Set(closed.map(t=>t.end.slice(0,10))))section(date,closed.filter(t=>t.end.startsWith(date)))}
+else{for(let r of rank)section(r,open.filter(t=>t.priority===r).sort((a,b)=>(a.due||'z').localeCompare(b.due||'z')));section('오늘 완료',today)}
+if(!main.children.length)add(main,'h3',query.value?'검색 결과가 없습니다.':historyMode?'완료한 업무가 여기에 쌓입니다.':'업무를 추가하면 여기에 표시됩니다.')
+}
+current.onclick=()=>{historyMode=false;query.value='';draw()};archive.onclick=()=>{historyMode=true;query.value='';draw()};expand.onclick=()=>{wide=!wide;query.value='';draw()};query.oninput=draw
+backup.onclick=()=>{let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));a.download='업무노트-'+day()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
+restore.onclick=()=>file.click();file.onchange=async()=>{try{let before=rev;let list=JSON.parse(await file.files[0].text());if(!Array.isArray(list)||!list.every(t=>['name','person','start','end','due'].every(k=>typeof t[k]==='string')&&t.start&&rank.includes(t.priority)))throw Error();file.value='';if(before!==rev||busy)return alert('새로고침 후 다시 시도하세요.');if(data.length)return alert('기존 기록 보호를 위해 빈 계정에서만 가져올 수 있습니다.');if(confirm('클라우드에 백업 '+list.length+'건을 올릴까요?'))commit(list)}catch{alert('백업 파일을 확인하세요.')}file.value=''}
+draw();setInterval(()=>{if(!busy&&!edit.open)draw()},30000)
+</script></html>
