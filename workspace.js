@@ -43,6 +43,23 @@ const sorted=ps=>[...ps].sort((a,b)=>(a.due||'9999').localeCompare(b.due||'9999'
 const dispatchName=c=>c.dispatch||'미확인';
 const dispatchOptions=[{value:'',label:'미확인'},'현장 조립','완제품 출고'];
 const productionColumns=stages.flatMap(x=>x[0]==='pack'?[['dispatch','출고 형태'],x]:[x]);
+function productProgress(c){
+ const steps=productionColumns.filter(([key])=>applicable(c,key));
+ const done=steps.filter(([key])=>key==='install'?Boolean(c.dates.ship&&c.dates.install):Boolean(c.dates.ship||(key==='dispatch'?c.dispatch:c.dates[key]))).length;
+ return {done,total:steps.length,percent:Math.round(100*done/steps.length)};
+}
+function progressCell(c){
+ const {done,total,percent}=productProgress(c);
+ const box=e('div'),line=e('div'),bar=e('progress');
+ const label=completed(c)?completeDate(c):stateLabel(c);
+ box.style.minWidth='116px';
+ line.style.cssText='display:flex;align-items:center;justify-content:space-between;gap:6px;white-space:nowrap';
+ line.append(e('span',label),e('strong',percent+'%'));
+ bar.max=total;bar.value=done;bar.style.cssText='display:block;margin-top:4px;width:100%;height:7px;accent-color:#14675c';
+ bar.setAttribute('aria-label',label+' 진행률 '+percent+'%');
+ box.title=done+' / '+total+'단계 완료 · 출고 시 이전 단계 포함';
+ box.append(line,bar);return box;
+}
 function dispatchDialog(p,c){if(viewing())return projectDialog(p);
  const d=dialog(childLabel(p,c)+' · 출고 형태');
  d.append(e('p',c.product+' · 포장 전 확인'));
@@ -133,7 +150,7 @@ function dashboard(){
  panel.append(append(metrics,caption('진행 제품',open.length+'건'),pendingDue,caption('7일 이내 납기',soon.length+'건'),caption('납기 초과',late.length+'건',late.length?'danger':''),caption('설치 대기',open.filter(c=>c.dates.ship&&c.install&&!c.dates.install).length+'건')));
  const nr=nextReview(),unknown=pending().filter(p=>!validDate(p.due));const review=append(e('div',undefined,'ws-card'),e('h3','다음 최소 발주 검토일'),e('strong',nr?nr+' · '+dd(nr):unknown.length?'납기일 확인 필요':'검토 대기 없음',nr&&diff(nr)<=0?'ws-danger':''),e('p','미검토 확정 프로젝트 '+pending().length+'건 · 납기 미정 '+unknown.length+'건'),btn('발주 검토',()=>navigate('purchase')));
  panel.append(review,e('h2','납기·진행 현황'));
- const rows=sorted(running).flatMap(p=>p.children.filter(c=>!completed(c)).map(c=>[childLabel(p,c),p.customer,c.product+' × '+(c.qty??'미정'),pill(p.planned?'예정':validDate(p.due)?'확정':'미정',p.planned||!validDate(p.due)?'warn':'good'),formatDate(p),deliveryRegion(p.address),c.dates.ship?'출고 완료':pill(dd(p.due),(!p.planned&&diff(p.due)!==null&&diff(p.due)<=0)?'danger':''),stateLabel(c),btn('보기',()=>projectDialog(p))]));
+ const rows=sorted(running).flatMap(p=>p.children.filter(c=>!completed(c)).map(c=>[childLabel(p,c),p.customer,c.product+' × '+(c.qty??'미정'),pill(p.planned?'예정':validDate(p.due)?'확정':'미정',p.planned||!validDate(p.due)?'warn':'good'),formatDate(p),deliveryRegion(p.address),c.dates.ship?'출고 완료':pill(dd(p.due),(!p.planned&&diff(p.due)!==null&&diff(p.due)<=0)?'danger':''),progressCell(c),btn('보기',()=>projectDialog(p))]));
  panel.append(rows.length?table(['프로젝트','고객사','제품','구분','납기일','납기처','D-Day','진행',''],rows):empty('등록된 진행 프로젝트가 없습니다.'));
  if(viewing())return;
  panel.append(btn('수정 이력',async()=>{
@@ -150,7 +167,7 @@ function projectPage(){
  for(const p of sorted(db.projects).filter(p=>p.children.some(c=>completed(c)===history))){
   const card=e('section',undefined,'ws-card'),head=append(e('div',undefined,'ws-top'),append(e('div'),e('h3',p.code+' · '+p.customer),e('p',formatDate(p)+' · '+(p.address||'납기처 미입력')+' · '+(p.planned?'예정':'확정'))),btn('정보 수정 / 제품 추가',()=>projectDialog(p)));
   card.append(head,table(['제품번호','품목 / 규격','수량','생산요청서','발주','제작','도장','출고 형태','포장','출고','설치','상태'],
-  p.children.filter(c=>completed(c)===history).map(c=>[childLabel(p,c),c.product+(c.spec?' / '+c.spec:''),c.qty,...productionColumns.map(([k])=>k==='dispatch'?btn(dispatchName(c),()=>dispatchDialog(p,c),c.dispatch?'ws-pill good':'ws-pill warn'):!applicable(c,k)?'—':btn(c.dates[k]||'미완료',()=>stageDialog(p,c,k),c.dates[k]?'ws-pill good':'')),completed(c)?completeDate(c):stateLabel(c)])));panel.append(card)
+  p.children.filter(c=>completed(c)===history).map(c=>[childLabel(p,c),c.product+(c.spec?' / '+c.spec:''),c.qty,...productionColumns.map(([k])=>k==='dispatch'?btn(dispatchName(c),()=>dispatchDialog(p,c),c.dispatch?'ws-pill good':'ws-pill warn'):!applicable(c,k)?'—':btn(c.dates[k]||'미완료',()=>stageDialog(p,c,k),c.dates[k]?'ws-pill good':'')),progressCell(c)])));panel.append(card)
  }
  if(!db.projects.some(p=>p.children.some(c=>completed(c)===history)))panel.append(empty(history?'완료 이력이 없습니다.':'진행 프로젝트가 없습니다.'));
 }
