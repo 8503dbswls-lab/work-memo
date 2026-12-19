@@ -2,13 +2,23 @@
 (() => {
 'use strict';
 const nav = document.getElementById('workspace-nav'), panel = document.getElementById('workspace-panel'), memo = document.getElementById('memo-panel');
+const viewing=()=>window.sharedReader===true;
+window.openSharedView=async()=>{
+ window.sharedReader=true;
+ nav.querySelector('[data-page="memo"]').remove();
+ memo.hidden=true;document.getElementById('state').textContent='직원 계정 · 조회 전용';
+ await navigate('dashboard')
+};
 const endpoint = '/rest/v1/workspace_v1';
 const blank = () => ({version:1,nextId:1,projects:[],materials:[],suppliers:[],reviews:[],events:[]});
 let db=blank(), revision=null, loading=false, page='memo', history=false, purchaseTab='review', month='', lastError='', popup=null;
 const clone = x => structuredClone(x);
 const e = (tag, txt, cls) => {const node=document.createElement(tag);if(txt!==undefined)node.textContent=String(txt);if(cls)node.className=cls;return node};
 const append=(p,...children)=>{p.append(...children);return p};
-const btn=(label,handler,cls='')=>{const b=e('button',label,cls);b.type='button';b.onclick=handler;return b};
+const btn=(label,handler,cls='')=>{const b=e('button',label,cls);b.type='button';b.onclick=handler;if(viewing()){
+ if(/새 프로젝트|새 발주 검토|데이터 백업|Excel용|기타 일정|일정 삭제|품목 추가|공급처 추가|추가 발주 기록|제품 추가$/.test(label)&&label!=='정보 수정 / 제품 추가')b.hidden=true;
+ if(label==='정보 수정 / 제품 추가'||label==='수정')b.textContent='상세 보기';
+}return b};
 const caption=(label,n,kind='')=>append(e('div',undefined,'ws-metric '+kind),e('small',label),e('strong',n));
 const pill=(label,type='')=>e('span',label,'ws-pill '+type);
 const today=()=>{const p=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()).map(x=>[x.type,x.value]));return p.year+'-'+p.month+'-'+p.day};
@@ -32,7 +42,7 @@ const sorted=ps=>[...ps].sort((a,b)=>(a.due||'9999').localeCompare(b.due||'9999'
 const dispatchName=c=>c.dispatch||'미확인';
 const dispatchOptions=[{value:'',label:'미확인'},'현장 조립','완제품 출고'];
 const productionColumns=stages.flatMap(x=>x[0]==='pack'?[['dispatch','출고 형태'],x]:[x]);
-function dispatchDialog(p,c){
+function dispatchDialog(p,c){if(viewing())return projectDialog(p);
  const d=dialog(childLabel(p,c)+' · 출고 형태');
  d.append(e('p',c.product+' · 포장 전 확인'));
  const choice=input(d,'출고 형태',c.dispatch||'','text',{choices:dispatchOptions});
@@ -67,14 +77,14 @@ async function load(){
  if(loading||!session)return;
  if(busy){lastError='업무메모 동기화 중입니다. 잠시 후 다시 연결하세요.';render();return}
  loading=true;lock(true);lastError='';render();
- try{await token();let rows=await request(endpoint+'?select=rev,payload');if(!rows.length){try{rows=await request(endpoint,{payload:blank()})}catch{rows=await request(endpoint+'?select=rev,payload')}}
+ try{await token();let rows=await request(endpoint+'?select=rev,payload');
  if(rows.length!==1||rows[0].payload?.version!==1)throw Error('storage');
  db=rows[0].payload;revision=rows[0].rev;
- }catch(err){revision=null;lastError='프로젝트 저장소에 연결되지 않았습니다. 업무메모는 그대로 이용할 수 있습니다. 관리자에게 연결 설정을 확인하세요.'}
+ }catch(err){revision=null;lastError='프로젝트 저장소에 연결되지 않았습니다. 관리자에게 연결 설정을 확인하세요.'}
  finally{loading=false;lock(false);render()}
 }
 async function saveDB(next){
- if(!session||!revision||loading||busy)return false;
+ if(viewing()||!session||!revision||loading||busy)return false;
  loading=true;lock(true);let ok=false;
  try{await token();const rows=await request(endpoint+'?rev=eq.'+encodeURIComponent(revision),{rev:crypto.randomUUID(),payload:next},'PATCH');
  if(rows.length!==1){alert('다른 화면에서 먼저 수정되었습니다. 새로고침 후 다시 입력해주세요.');revision=null;return false}
@@ -84,7 +94,7 @@ async function saveDB(next){
  return ok
 }
 const tabs=[['dashboard','현황판'],['memo','업무메모'],['projects','프로젝트'],['calendar','일정'],['purchase','재고·발주'],['field','현장전달용']];
-function navigate(next){if(loading)return;page=next;memo.hidden=page!=='memo';panel.hidden=page==='memo';document.body.classList.toggle('workspace-wide',page!=='memo');for(const b of nav.children)b.classList.toggle('active',b.dataset.page===page);if(page!=='memo'){if(!revision)load();else render()}}
+function navigate(next){if(loading||(viewing()&&next==='memo'))return;page=next;memo.hidden=page!=='memo';panel.hidden=page==='memo';document.body.classList.toggle('workspace-wide',page!=='memo');for(const b of nav.children)b.classList.toggle('active',b.dataset.page===page);if(page!=='memo'){if(!revision)return load();else render()}}
 for(const [key,label] of tabs){const b=btn(label,()=>navigate(key));b.dataset.page=key;nav.append(b)}nav.querySelector('[data-page="memo"]').classList.add('active');
 const originalSync=document.getElementById('sync').onclick;
 document.getElementById('sync').onclick=()=>{if(page==='memo')originalSync();else if(!popup)load()};
@@ -107,6 +117,13 @@ function dashboard(){
  panel.append(review,e('h2','납기·진행 현황'));
  const rows=sorted(running).flatMap(p=>p.children.filter(c=>!completed(c)).map(c=>[childLabel(p,c),p.customer,c.product+' × '+(c.qty??'미정'),pill(p.planned?'예정':'확정',p.planned?'warn':'good'),formatDate(p),c.dates.ship?'출고 완료':pill(dd(p.due),(!p.planned&&diff(p.due)!==null&&diff(p.due)<=0)?'danger':''),stateLabel(c),btn('보기',()=>projectDialog(p))]));
  panel.append(rows.length?table(['프로젝트','고객사','제품','구분','납기','D-Day','진행',''],rows):empty('등록된 진행 프로젝트가 없습니다.'));
+ if(viewing())return;
+ panel.append(btn('수정 이력',async()=>{
+ const d=dialog('공용 정보 수정 이력'),labels={projects:'프로젝트',events:'일정',materials:'품목·재고',reviews:'발주 검토',suppliers:'공급처'};
+ d.append(btn('닫기',()=>d.close()));
+ try{await token();const logs=await request('/rest/v1/workspace_history?select=changed_at,editor,sections&order=changed_at.desc&limit=100');
+ d.append(logs.length?table(['수정 일시 (한국)','수정 계정','변경 항목'],logs.map(l=>[new Date(l.changed_at).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'}),l.editor,l.sections.map(k=>labels[k]||k).join(', ')])):empty('기록을 시작한 이후 변경 사항이 없습니다.'))}catch{d.append(empty('이력을 불러오지 못했습니다.'))}
+ }));
  const memoOpen=typeof data!=='undefined'?data.filter(t=>!t.end).length:0;panel.append(e('h2','업무메모'),append(e('div',undefined,'ws-card'),e('strong','미완료 업무 '+memoOpen+'건'),btn('업무메모 열기',()=>navigate('memo'))));
 }
 function projectPage(){
@@ -129,7 +146,7 @@ function input(parent,label,value='',type='text',opts={}){
  if(type==='checkbox'){x.checked=Boolean(value);l.className='ws-check';l.prepend(x)}else l.append(x);
  parent.append(l);return x
 }
-function controls(d,save,label='저장'){const actions=e('div',undefined,'ws-actions');actions.append(btn(label,async()=>{const b=actions.firstChild;if(b.disabled)return;b.disabled=true;try{if(await save())d.close()}finally{b.disabled=false}},'primary'),btn('취소',()=>d.close()));d.append(actions)}
+function controls(d,save,label='저장'){if(viewing()){d.querySelectorAll('input,textarea,select,button').forEach(x=>x.disabled=true);d.append(btn('닫기',()=>d.close()));return}const actions=e('div',undefined,'ws-actions');actions.append(btn(label,async()=>{const b=actions.firstChild;if(b.disabled)return;b.disabled=true;try{if(await save())d.close()}finally{b.disabled=false}},'primary'),btn('취소',()=>d.close()));d.append(actions)}
 function projectDialog(existing){
  const p=existing?clone(existing):{id:crypto.randomUUID(),code:idLabel(db.nextId),customer:'',due:'',dueText:'',planned:false,contact:'',phone:'',address:'',note:'',children:[],nextChild:1};
  const d=dialog(p.code+(existing?' · 수정':' · 새 프로젝트')),g=e('div',undefined,'ws-grid');d.append(g);
@@ -154,7 +171,7 @@ function projectDialog(existing){
   if(existing&&fingerprint(existing)!==fingerprint(p))p.changed=true;const next=clone(db);if(existing)next.projects=next.projects.map(x=>x.id===p.id?p:x);else{p.code=idLabel(next.nextId++);next.projects.push(p)}return saveDB(next)
  })
 }
-function stageDialog(p,c,k){
+function stageDialog(p,c,k){if(viewing())return projectDialog(p);
  if(k==='pack'&&!c.dispatch&&!c.dates.pack&&!confirm('출고 형태가 미확인입니다. 그대로 포장일을 기록할까요?'))return;
  const d=dialog(childLabel(p,c)+' · '+stages.find(x=>x[0]===k)[1]),date=input(d,'완료일 (비우면 미완료)',c.dates[k]||today(),'date');
  controls(d,async()=>{
@@ -270,6 +287,7 @@ function reviewDialog(){
   return saveDB(next)
  },'검토 기록 저장')
 }
+setInterval(()=>{if(viewing()&&!document.hidden&&!popup&&!busy&&!loading)load()},60000);
 setInterval(()=>{if(page!=='memo'&&!popup&&!loading&&revision)render()},60000);
 window.addEventListener('beforeunload',ev=>{if(loading){ev.preventDefault();ev.returnValue=''}});
 })();
