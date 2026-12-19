@@ -29,7 +29,20 @@ const reviewed=p=>{const last=[...db.reviews].reverse().flatMap(r=>r.projects).f
 const pending=()=>db.projects.filter(p=>!p.planned&&unshipped(p)&&!reviewed(p));
 const nextReview=()=>pending().map(p=>p.due).filter(validDate).sort().map(d=>offset(d,-10))[0]||'';
 const sorted=ps=>[...ps].sort((a,b)=>(a.due||'9999').localeCompare(b.due||'9999')||a.code.localeCompare(b.code));
-const stateLabel=c=>completed(c)?'완료':c.dates.ship?'설치 대기':c.dates.pack?'출고 대기':c.paint&&c.dates.paint?'포장 대기':c.dates.fabricate?(c.paint?'도장 대기':'포장 대기'):c.dates.purchase?'제작 대기':c.dates.request?'발주 확인':'생산요청서';
+const dispatchName=c=>c.dispatch||'미확인';
+const dispatchOptions=[{value:'',label:'미확인'},'현장 조립','완제품 출고'];
+const productionColumns=stages.flatMap(x=>x[0]==='pack'?[['dispatch','출고 형태'],x]:[x]);
+function dispatchDialog(p,c){
+ const d=dialog(childLabel(p,c)+' · 출고 형태');
+ d.append(e('p',c.product+' · 포장 전 확인'));
+ const choice=input(d,'출고 형태',c.dispatch||'','text',{choices:dispatchOptions});
+ controls(d,async()=>{
+  const next=clone(db);
+  next.projects.find(x=>x.id===p.id).children.find(x=>x.id===c.id).dispatch=choice.value;
+  return saveDB(next)
+ })
+}
+const stateLabel=c=>completed(c)?'완료':c.dates.ship?'설치 대기':c.dates.pack?'출고 대기':c.paint&&c.dates.paint?(c.dispatch?'포장 대기':'출고 형태 확인'):c.dates.fabricate?(c.paint?'도장 대기':(c.dispatch?'포장 대기':'출고 형태 확인')):c.dates.purchase?'제작 대기':c.dates.request?'발주 확인':'생산요청서';
 const qty=v=>v===''||v===null||v===undefined?null:Number(v);
 const numeric=v=>Number.isFinite(v)&&v>=0;
 const calcShortage=(required,stock,verified)=>required===null||stock===null?null:Math.max(0,required-stock-(verified??0));
@@ -49,7 +62,7 @@ function row(msg,cls=''){panel.append(e('p',msg,cls))}
 function fileDownload(name,value,type='application/json'){const url=URL.createObjectURL(new Blob([value],{type}));const a=e('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),5000)}
 const csvCell=v=>'"'+String(v??'').replace(/^[=+\-@\t\r]/,"'$&").replaceAll('"','""')+'"';
 function csv(name,heads,rows){fileDownload(name,'\ufeff'+[heads,...rows].map(r=>r.map(csvCell).join(',')).join('\r\n'),'text/csv;charset=utf-8')}
-function exportProjects(){csv('프로젝트-'+today()+'.csv',['프로젝트','제품번호','고객사','납기일','구분','담당자','전화','납기처','제품','규격','수량',...stages.map(x=>x[1]),'완료일','비고'],db.projects.flatMap(p=>p.children.map(c=>[p.code,childLabel(p,c),p.customer,formatDate(p),p.planned?'예정':'확정',p.contact,p.phone,p.address,c.product,c.spec,c.qty,...stages.map(([k])=>applicable(c,k)?c.dates[k]||'':'해당 없음'),completeDate(c),c.note])))}
+function exportProjects(){csv('프로젝트-'+today()+'.csv',['프로젝트','제품번호','고객사','납기일','구분','담당자','전화','납기처','제품','규격','수량',...productionColumns.map(x=>x[1]),'완료일','비고'],db.projects.flatMap(p=>p.children.map(c=>[p.code,childLabel(p,c),p.customer,formatDate(p),p.planned?'예정':'확정',p.contact,p.phone,p.address,c.product,c.spec,c.qty,...productionColumns.map(([k])=>k==='dispatch'?dispatchName(c):applicable(c,k)?c.dates[k]||'':'해당 없음'),completeDate(c),c.note])))}
 async function load(){
  if(loading||!session)return;
  if(busy){lastError='업무메모 동기화 중입니다. 잠시 후 다시 연결하세요.';render();return}
@@ -101,8 +114,8 @@ function projectPage(){
  row('생산요청서 또는 같은 납기처를 상위 프로젝트로 묶고, 상품별로 하위 번호를 부여합니다.');
  for(const p of sorted(db.projects).filter(p=>p.children.some(c=>completed(c)===history))){
   const card=e('section',undefined,'ws-card'),head=append(e('div',undefined,'ws-top'),append(e('div'),e('h3',p.code+' · '+p.customer),e('p',formatDate(p)+' · '+(p.address||'납기처 미입력')+' · '+(p.planned?'예정':'확정'))),btn('정보 수정 / 제품 추가',()=>projectDialog(p)));
-  card.append(head,table(['제품번호','품목 / 규격','수량','생산요청서','발주','제작','도장','포장','출고','설치','상태'],
-  p.children.filter(c=>completed(c)===history).map(c=>[childLabel(p,c),c.product+(c.spec?' / '+c.spec:''),c.qty,...stages.map(([k])=>!applicable(c,k)?'—':btn(c.dates[k]||'미완료',()=>stageDialog(p,c,k),c.dates[k]?'ws-pill good':'')),completed(c)?completeDate(c):stateLabel(c)])));panel.append(card)
+  card.append(head,table(['제품번호','품목 / 규격','수량','생산요청서','발주','제작','도장','출고 형태','포장','출고','설치','상태'],
+  p.children.filter(c=>completed(c)===history).map(c=>[childLabel(p,c),c.product+(c.spec?' / '+c.spec:''),c.qty,...productionColumns.map(([k])=>k==='dispatch'?btn(dispatchName(c),()=>dispatchDialog(p,c),c.dispatch?'ws-pill good':'ws-pill warn'):!applicable(c,k)?'—':btn(c.dates[k]||'미완료',()=>stageDialog(p,c,k),c.dates[k]?'ws-pill good':'')),completed(c)?completeDate(c):stateLabel(c)])));panel.append(card)
  }
  if(!db.projects.some(p=>p.children.some(c=>completed(c)===history)))panel.append(empty(history?'완료 이력이 없습니다.':'진행 프로젝트가 없습니다.'));
 }
@@ -126,7 +139,7 @@ function projectDialog(existing){
   const obj=c||{id:crypto.randomUUID(),seq:p.nextChild++,product:'',spec:'',qty:1,paint:false,install:false,note:'',dates:{}};
   const card=e('div',undefined,'ws-child'),grid=e('div',undefined,'ws-grid'),stage=e('div',undefined,'ws-stage');card.append(e('h3',childLabel(p,obj)),grid);
   const product=input(grid,'품목',obj.product,'text',{required:true,placeholder:'에어샤워기 / 패스박스'}),spec=input(grid,'규격·모델',obj.spec),quantity=input(grid,'수량',obj.qty,'number',{min:1,step:1}),remarks=input(grid,'현장 전달사항',obj.note),paint=input(card,'도장 있음',obj.paint,'checkbox'),install=input(card,'설치 있음',obj.install,'checkbox');
-  card.append(stage);const dates={};for(const [k,label] of stages)dates[k]=input(stage,label+' 완료일',obj.dates[k]||'','date');
+  card.append(stage);const dates={};for(const [k,label] of productionColumns)dates[k]=k==='dispatch'?input(stage,label,obj.dispatch||'','text',{choices:dispatchOptions}):input(stage,label+' 완료일',obj.dates[k]||'','date');
   function sync(){for(const k of ['paint','install']){dates[k].disabled=!(k==='paint'?paint.checked:install.checked);dates[k].parentElement.hidden=dates[k].disabled}}
   paint.onchange=install.onchange=sync;sync();
   const office=input(card,'사무실 비고',obj.office||'');const entry={office,obj,product,spec,quantity,remarks,paint,install,dates,card};entries.push(entry);if(!c)card.append(btn('이 제품 제거',()=>{entries.splice(entries.indexOf(entry),1);card.remove()}));list.append(card)
@@ -135,12 +148,14 @@ function projectDialog(existing){
  controls(d,async()=>{
   if(!customer.value.trim()||!entries.length||entries.some(x=>!x.product.value.trim()||(x.quantity.value!==''&&(!Number.isInteger(Number(x.quantity.value))||Number(x.quantity.value)<=0)))){alert('고객사, 제품명, 양의 정수 수량을 확인하세요.');return false}
   p.customer=customer.value.trim();p.due=due.value;p.dueText=dueText.value.trim();p.contact=contact.value.trim();p.phone=phone.value.trim();p.address=address.value.trim();p.planned=planned.checked;p.note=note.value.trim();
-  p.children=entries.map(x=>({...x.obj,office:x.office.value,product:x.product.value.trim(),spec:x.spec.value.trim(),qty:qty(x.quantity.value),note:x.remarks.value.trim(),paint:x.paint.checked,install:x.install.checked,dates:Object.fromEntries(stages.filter(([k])=>k!=='paint'&&k!=='install'||(k==='paint'?x.paint.checked:x.install.checked)).map(([k])=>[k,x.dates[k].value]))}));
+  p.children=entries.map(x=>({...x.obj,dispatch:x.dates.dispatch.value,office:x.office.value,product:x.product.value.trim(),spec:x.spec.value.trim(),qty:qty(x.quantity.value),note:x.remarks.value.trim(),paint:x.paint.checked,install:x.install.checked,dates:Object.fromEntries(stages.filter(([k])=>k!=='paint'&&k!=='install'||(k==='paint'?x.paint.checked:x.install.checked)).map(([k])=>[k,x.dates[k].value]))}));
+  if(p.children.some(c=>!c.dispatch&&c.dates.pack&&c.dates.pack!==existing?.children.find(old=>old.id===c.id)?.dates.pack)&&!confirm('출고 형태가 미확인인 제품이 있습니다. 그대로 포장일을 기록할까요?'))return false;
   if(p.children.some(c=>stages.some(([k])=>c.dates[k]&&(!validDate(c.dates[k])||c.dates[k]>today()))||c.dates.install&&(!c.dates.ship||c.dates.install<c.dates.ship))){alert('완료일은 오늘 이전이어야 하며 설치일은 출고일 이후여야 합니다.');return false}
   if(existing&&fingerprint(existing)!==fingerprint(p))p.changed=true;const next=clone(db);if(existing)next.projects=next.projects.map(x=>x.id===p.id?p:x);else{p.code=idLabel(next.nextId++);next.projects.push(p)}return saveDB(next)
  })
 }
 function stageDialog(p,c,k){
+ if(k==='pack'&&!c.dispatch&&!c.dates.pack&&!confirm('출고 형태가 미확인입니다. 그대로 포장일을 기록할까요?'))return;
  const d=dialog(childLabel(p,c)+' · '+stages.find(x=>x[0]===k)[1]),date=input(d,'완료일 (비우면 미완료)',c.dates[k]||today(),'date');
  controls(d,async()=>{
   if(date.value&&(!validDate(date.value)||date.value>today())){alert('오늘 이전 날짜를 선택하세요.');return false}
@@ -172,8 +187,8 @@ function fieldPage(){
  section('현장 전달용',[btn('인쇄 / PDF',()=>{document.body.classList.add('ws-print');window.print();document.body.classList.remove('ws-print')},'primary')]);
  const title=append(e('div'),e('h1','현장 생산·납품 일정'),e('p','출력일 '+today()+' · '+today().slice(0,7)+' ~ '+cutoff.slice(0,7)+' · 이전 미출고 및 납기 미정 포함'));title.id='ws-print-header';panel.append(title);
  panel.append(e('p','이번 달 / 다음 달 납기 및 이전 미출고·미정 건. 출고 완료는 자동 제외됩니다.','ws-no-print'));
- const rows=sorted(db.projects.filter(p=>eligibleForField(p,cutoff))).flatMap(p=>p.children.filter(c=>!c.dates.ship).map((c,i)=>({groupStart:i===0,cells:[childLabel(p,c),formatDate(p)+(p.planned?' (예정)':''),p.customer,c.product+(c.spec?' / '+c.spec:''),c.qty,p.contact||'미입력',p.phone||'미입력',p.address||'미입력',c.dates.fabricate?'☑':'□',!c.paint?'—':c.dates.paint?'☑':'□',c.dates.pack?'☑':'□','□',c.note||'']})));
- panel.append(rows.length?table(['번호','납기','고객사','품목 / 규격','수량','담당자','연락처','납기처','제작','도장','포장','출고','비고'],rows,'ws-field'):empty('전달할 미출고 프로젝트가 없습니다.'))
+ const rows=sorted(db.projects.filter(p=>eligibleForField(p,cutoff))).flatMap(p=>p.children.filter(c=>!c.dates.ship).map((c,i)=>({groupStart:i===0,cells:[childLabel(p,c),formatDate(p)+(p.planned?' (예정)':''),p.customer,c.product+(c.spec?' / '+c.spec:''),c.qty,p.contact||'미입력',p.phone||'미입력',p.address||'미입력',c.dates.fabricate?'☑':'□',!c.paint?'—':c.dates.paint?'☑':'□',e('strong',dispatchName(c),c.dispatch?'':'ws-danger'),c.dates.pack?'☑':'□','□',c.note||'']})));
+ panel.append(rows.length?table(['번호','납기','고객사','품목 / 규격','수량','담당자','연락처','납기처','제작','도장','출고 형태','포장','출고','비고'],rows,'ws-field'):empty('전달할 미출고 프로젝트가 없습니다.'))
 }
 function purchasePage(){
  section('재고·발주 관리',[btn('새 발주 검토',reviewDialog,'primary')]);
