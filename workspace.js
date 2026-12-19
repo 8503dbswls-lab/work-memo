@@ -134,7 +134,7 @@ const moneyless=(n,unit)=>n===null||n===undefined?'미확인':n+' '+unit;
 function table(headers,rows,cls=''){
  const t=e('table',undefined,'ws-table '+cls),head=e('thead'),tr=e('tr');
  headers.forEach(h=>tr.append(e('th',h)));head.append(tr);t.append(head);
- const body=e('tbody');for(const row of rows){const r=e('tr');if(row.groupStart)r.className='ws-group-start';const values=row.cells||row;for(const val of values){const td=e('td');if(val instanceof Node)td.append(val);else td.textContent=val??'—';r.append(td)}body.append(r)}t.append(body);return append(e('div',undefined,'ws-tablewrap'),t)
+ const body=e('tbody');for(const row of rows){const r=e('tr');if(row.groupStart)r.className='ws-group-start';const values=row.cells||row;for(const [index,val] of values.entries()){const td=e('td');td.dataset.label=headers[index]||'';if(val instanceof Node)td.append(val);else td.textContent=val??'—';r.append(td)}body.append(r)}t.append(body);return append(e('div',undefined,'ws-tablewrap'),t)
 }
 const empty=t=>e('div',t,'ws-empty');
 function section(title,actions=[]){const top=e('div',undefined,'ws-top');top.append(e('h1',title),append(e('div',undefined,'ws-actions'),...actions));panel.append(top)}
@@ -439,4 +439,5 @@ setInterval(()=>{if(viewing()&&!document.hidden&&!popup&&!busy&&!loading)load()}
 setInterval(()=>{if(page!=='memo'&&!popup&&!loading&&revision)render()},60000);
 window.addEventListener('beforeunload',ev=>{if(loading){ev.preventDefault();ev.returnValue=''}});
 })();
+
 
