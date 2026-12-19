@@ -236,11 +236,59 @@ function eventDialog(ev,date){
 }
 function fieldPage(){
  const start=today(),end=new Date(Date.UTC(+start.slice(0,4),+start.slice(5,7)+1,1)).toISOString().slice(0,10),cutoff=offset(end,-1);
- section('현장 전달용',[btn('인쇄 / PDF',()=>{document.body.classList.add('ws-print');window.print();document.body.classList.remove('ws-print')},'primary')]);
- const title=append(e('div'),e('h1','현장 생산·납품 일정'),e('p','출력일 '+today()+' · '+today().slice(0,7)+' ~ '+cutoff.slice(0,7)+' · 이전 미출고 및 납기 미정 포함'));title.id='ws-print-header';panel.append(title);
- panel.append(e('p','이번 달 / 다음 달 납기 및 이전 미출고·미정 건. 출고 완료는 자동 제외됩니다.','ws-no-print'));
- const rows=sorted(db.projects.filter(p=>eligibleForField(p,cutoff))).flatMap(p=>p.children.filter(c=>!c.dates.ship).map((c,i)=>({groupStart:i===0,cells:[childLabel(p,c),formatDate(p)+(p.planned?' (예정)':''),p.customer,c.product+(c.spec?' / '+c.spec:''),c.qty,p.contact||'미입력',p.phone||'미입력',p.address||'미입력',c.dates.fabricate?'☑':'□',!c.paint?'—':c.dates.paint?'☑':'□',e('strong',dispatchName(c),c.dispatch?'':'ws-danger'),c.dates.pack?'☑':'□','□',c.note||'']})));
- panel.append(rows.length?table(['번호','납기','고객사','품목 / 규격','수량','담당자','연락처','납기처','제작','도장','출고 형태','포장','출고','비고'],rows,'ws-field'):empty('전달할 미출고 프로젝트가 없습니다.'))
+ section('현장 전달용',[btn('인쇄 / PDF',()=>window.print(),'primary')]);
+ panel.append(e('style',`
+ .delivery{max-width:920px;margin:auto;background:white;padding:20px;color:#172535;font-family:"Malgun Gothic",sans-serif}
+ .delivery .issue{display:flex;justify-content:space-between;align-items:baseline;border-bottom:3px solid #172535;padding-bottom:9px;font-size:14px}
+ .issue strong{font-size:22px}
+ .delivery .month{font-size:19px;font-weight:bold;color:#184b76;margin:16px 0 0;border-bottom:2px solid #34546c;padding-bottom:5px;break-after:avoid}
+ .delivery .shipment{display:grid;grid-template-columns:15% 52% 33%;padding:13px 0;border-bottom:1px solid #9daab4;break-inside:avoid;overflow-wrap:anywhere}
+ .delivery .when{text-align:center;padding:0 5px;font-size:15px;line-height:1.35}
+ .when strong,.when span,.destination span,.destination strong{display:block}
+ .when strong{font-size:24px;letter-spacing:-1px}
+ .when .notice{color:#a62d27;font-weight:700;border:1px solid currentColor;margin:5px auto;font-size:14px;width:fit-content;padding:1px 5px}
+ .delivery .goods{border-left:5px solid #527da2;padding:0 12px;min-width:0}
+ .delivery .tentative .goods{border-left:5px dashed #ac641d}
+ .goods .client{font-size:17px;font-weight:bold}
+ .goods .product{font-weight:700;font-size:18px;line-height:1.4;margin:3px 0}
+ .goods .product+.route{font-size:14px;font-weight:bold}
+ .goods .item+.item{border-top:1px dashed #aab5be;margin-top:7px;padding-top:6px}
+ .goods .checks{font-size:14px;display:flex;gap:11px;flex-wrap:wrap;margin-top:4px}
+ .checks span{white-space:nowrap}
+ .goods .fieldnote{font-size:14px;white-space:pre-wrap}
+ .delivery .destination{padding-left:12px;border-left:1px solid #b7c2ca;font-size:16px;line-height:1.45}
+ .destination strong{font-size:17px;margin-bottom:6px}
+ .destination .phone{font-weight:bold;font-variant-numeric:tabular-nums}
+ @media screen and (max-width:650px){.delivery{padding:8px}.delivery .shipment{grid-template-columns:23% 77%}.delivery .destination{grid-column:2;padding-top:9px}.delivery .issue{flex-wrap:wrap}.when strong{font-size:19px}.goods .product{font-size:16px}}
+ @media print{@page{size:A4 portrait;margin:10mm 9mm}body.workspace-wide{padding:0;background:white;max-width:none}#desk>footer,#state,#workspace-nav,#memo-panel,#workspace-panel>.ws-top,dialog{display:none!important}.delivery{padding:0;color:black;max-width:none}.delivery .shipment{padding:3mm 0}.delivery .goods{padding:0 2.5mm}.delivery .destination{padding-left:2.5mm;font-size:11pt}.goods .checks{gap:2.5mm;font-size:10.5pt}.goods .product,.destination strong,.goods .client{font-size:12pt}.when strong{font-size:17pt}.delivery .month{margin-top:3mm}.delivery .issue{break-after:avoid}.delivery .item{break-inside:avoid}}
+ `));
+ const paper=e('div',undefined,'delivery');
+ paper.append(append(e('div',undefined,'issue'),e('strong','생산 · 납품 일정표'),e('span','출력일 '+start+'  |  미출고 기준')));
+ const projects=sorted(db.projects.filter(p=>eligibleForField(p,cutoff)));
+ let previous='';
+ for(const p of projects){
+  const dated=validDate(p.due),dt=dated?new Date(p.due+'T00:00:00Z'):null;
+  const monthName=dated?dt.getUTCFullYear()+'년 '+(dt.getUTCMonth()+1)+'월':'날짜 미정';
+  if(previous!==monthName){paper.append(e('div',monthName,'month'));previous=monthName}
+  const when=e('div',undefined,'when'),goods=e('div',undefined,'goods'),dest=e('div',undefined,'destination');
+  if(dated)when.append(e('span','일월화수목금토'[dt.getUTCDay()]+'요일'),e('strong',dt.getUTCDate()+'일'));
+  else when.append(e('span',p.dueText||'미정'));
+  if(p.planned||!dated||p.due<start||p.due===start)when.append(e('span',p.planned?'예정':!dated?'미확정':p.due<start?'납기 경과':'오늘','notice'));
+  goods.append(e('div',p.customer||'고객사 미정','client'));
+  for(const c of p.children.filter(x=>!x.dates.ship)){
+   const item=e('div',undefined,'item'),checks=e('div',undefined,'checks');
+   item.append(e('div',c.product+(c.spec?' · '+c.spec:'')+'  × '+(c.qty??'수량 미정'),'product'),e('div',childLabel(p,c)+'  |  '+(c.dispatch||'출고 형태 미확인'),'route'));
+   for(const [key,label] of [['fabricate','제작'],['paint','도장'],['pack','포장'],['ship','출고']]){
+    if(key==='paint'&&!c.paint)continue;
+    checks.append(e('span',(c.dates[key]?'☑ ':'□ ')+label))
+   }
+   item.append(checks);if(c.note)item.append(e('div',c.note,'fieldnote'));goods.append(item)
+  }
+  dest.append(e('strong',p.address||'납기처 미정'),e('span',p.contact||'담당자 __________'),e('span',p.phone||'연락처 __________','phone'));
+  paper.append(append(e('div',undefined,'shipment'+(p.planned?' tentative':'')),when,goods,dest))
+ }
+ if(!projects.length)paper.append(empty('전달할 미출고 프로젝트가 없습니다.'));
+ panel.append(paper)
 }
 function purchasePage(){
  section('재고·발주 관리',[btn('새 발주 검토',reviewDialog,'primary')]);
