@@ -93,6 +93,30 @@ function materialReceipt(m,key,asOf=today()){
  }
  return [...totals].map(([unit,n])=>moneyless(n,unit)).join(' + ')||'0';
 }
+// Group the remaining order quantities by each original order date and unit.
+function pendingByOrderDate(lines,asOf=today()){
+ const groups=new Map();
+ for(const l of lines)for(const o of lineOrders(l)){
+  const t=receiptState(o,asOf);
+  if(!(t.pending>0))continue;
+  const date=validDate(o.date)?o.date:'',key=JSON.stringify([date,l.unit]);
+  const item=groups.get(key)||{date,due:t.due,unit:l.unit,qty:0};
+  item.qty+=t.pending;groups.set(key,item);
+ }
+ return [...groups.values()].sort((a,b)=>(a.date||'9999').localeCompare(b.date||'9999')||a.unit.localeCompare(b.unit));
+}
+const materialLines=m=>db.reviews.flatMap(r=>r.lines.filter(l=>l.material===m.id));
+const pendingLabel=g=>(g.date||'발주일 미확인')+' 발주 · '+moneyless(g.qty,g.unit)+' / '+(g.due||'입고일 미확인')+' 예정';
+const pendingText=lines=>pendingByOrderDate(lines).map(pendingLabel).join(' | ')||'0';
+function pendingCell(lines){
+ const box=e('div'),groups=pendingByOrderDate(lines);
+ if(!groups.length)return e('span','0');
+ for(const g of groups){
+  const item=e('div');item.style.cssText='padding:3px 0;white-space:nowrap';
+  item.append(e('strong',moneyless(g.qty,g.unit)),e('div',(g.date||'미확인')+' 발주'),e('small',(g.due||'미확인')+' 입고 예정'));box.append(item);
+ }
+ return box;
+}
 function receiptDescription(l){
  const box=e('div');
  for(const o of lineOrders(l)){
@@ -329,15 +353,15 @@ function purchasePage(){
   for(const r of [...db.reviews].reverse()){
    const card=append(e('div',undefined,'ws-card'),e('h3',r.date+' · '+(r.projects.map(x=>x.code).join(', ')||'개별 자재 발주')),e('p',r.note||''));
    if(r.lines.some(l=>l.verified===null))card.append(e('p','* 미입고 미확인분을 차감하지 않은 부족량입니다.'));
-   if(r.lines.length)card.append(table(['품목 / 규격','필요','검토 당시 실측','검토 당시 미입고','부족','실제 발주','발주일','입고예정수량','입고 상태 / 날짜'],r.lines.map(l=>[l.label,moneyless(l.required,l.unit),moneyless(l.stock,l.unit),moneyless(l.verified,l.unit),moneyless(l.shortage,l.unit)+(l.verified===null?'*':''),moneyless(orderTotal(l),l.unit),lineOrders(l).map(o=>o.date).join(' / ')||'—',moneyless(receiptTotals(l).pending,l.unit),receiptDescription(l)])));
+   if(r.lines.length)card.append(table(['품목 / 규격','필요','검토 당시 실측','검토 당시 미입고','부족','실제 발주','발주일','입고예정수량','입고 상태 / 날짜'],r.lines.map(l=>[l.label,moneyless(l.required,l.unit),moneyless(l.stock,l.unit),moneyless(l.verified,l.unit),moneyless(l.shortage,l.unit)+(l.verified===null?'*':''),moneyless(orderTotal(l),l.unit),lineOrders(l).map(o=>o.date).join(' / ')||'—',pendingCell([l]),receiptDescription(l)])));
    else card.append(e('p','추가 필요품 없음으로 검토'));
    card.append(btn('검토 근거 보기',()=>reviewDetails(r)));if(r.lines.length)card.append(btn('추가 발주 기록',()=>orderDialog(r)));if(r.lines.some(l=>lineOrders(l).length))card.append(btn('실제 입고 확인',()=>receiptDialog(r)));panel.append(card)
   }
   if(!db.reviews.length)panel.append(empty('발주 검토 기록이 없습니다.'));
  }else if(purchaseTab==='material'){
-  panel.append(append(e('div',undefined,'ws-actions'),btn('품목 추가',()=>materialDialog(),'primary'),btn('Excel용 CSV',()=>csv('품목재고-'+today()+'.csv',['품목','규격','단위','공급처','실측재고','실측일','입고예정수량','자동입고 누계(추정)','실제입고 누계','자동입고 기준(일)'],db.materials.map(m=>[m.name,m.spec,m.unit,db.suppliers.find(s=>s.id===m.supplier)?.name||'',m.stock,m.stockDate,materialReceipt(m,'pending'),materialReceipt(m,'assumed'),materialReceipt(m,'confirmed'),AUTO_RECEIPT_DAYS])))));
-  row('입고예정수량은 발주일부터 10일 미만의 미입고량입니다. 10일째 자동입고(추정)로 이동합니다. 입고 누계는 사용량·출고량을 차감한 현재고가 아니므로 실측 재고는 변경하지 않습니다. BOX와 EA는 별도 집계합니다.');
-  panel.append(db.materials.length?table(['품목','규격 / 사양','재고 단위','공급처','기존 참고','실측 재고','실측일','입고예정수량','자동입고 누계(추정)','실제입고 누계',''],db.materials.map(m=>[m.name,m.spec,m.unit,db.suppliers.find(s=>s.id===m.supplier)?.name||'미지정',moneyless(m.reference,m.unit),moneyless(m.stock,m.unit),m.stockDate||'미확인',materialReceipt(m,'pending'),materialReceipt(m,'assumed'),materialReceipt(m,'confirmed'),btn('수정',()=>materialDialog(m))])):empty('품목을 먼저 등록하세요.'));
+  panel.append(append(e('div',undefined,'ws-actions'),btn('품목 추가',()=>materialDialog(),'primary'),btn('Excel용 CSV',()=>csv('품목재고-'+today()+'.csv',['품목','규격','단위','공급처','실측재고','실측일','입고예정수량','자동입고 누계(추정)','실제입고 누계','자동입고 기준(일)'],db.materials.map(m=>[m.name,m.spec,m.unit,db.suppliers.find(s=>s.id===m.supplier)?.name||'',m.stock,m.stockDate,pendingText(materialLines(m)),materialReceipt(m,'assumed'),materialReceipt(m,'confirmed'),AUTO_RECEIPT_DAYS])))));
+  row('입고예정수량은 발주일별로 구분하여 같은 날짜·단위끼리 합산합니다. 발주일부터 10일 미만의 미입고량입니다. 10일째 자동입고(추정)로 이동합니다. 입고 누계는 사용량·출고량을 차감한 현재고가 아니므로 실측 재고는 변경하지 않습니다. BOX와 EA는 별도 집계합니다.');
+  panel.append(db.materials.length?table(['품목','규격 / 사양','재고 단위','공급처','기존 참고','실측 재고','실측일','입고예정수량','자동입고 누계(추정)','실제입고 누계',''],db.materials.map(m=>[m.name,m.spec,m.unit,db.suppliers.find(s=>s.id===m.supplier)?.name||'미지정',moneyless(m.reference,m.unit),moneyless(m.stock,m.unit),m.stockDate||'미확인',pendingCell(materialLines(m)),materialReceipt(m,'assumed'),materialReceipt(m,'confirmed'),btn('수정',()=>materialDialog(m))])):empty('품목을 먼저 등록하세요.'));
  }else{
   panel.append(btn('공급처 추가',()=>supplierDialog(),'primary'));
   panel.append(db.suppliers.length?table(['공급처','품목','담당자','연락처','이메일 / 비고',''],db.suppliers.map(s=>[s.name,s.items,s.contact,s.phone,s.note,btn('수정',()=>supplierDialog(s))])):empty('공급처가 없습니다.'));
@@ -395,7 +419,7 @@ function reviewDialog(){
   const mat=input(g,'품목','', 'text',{choices:[{label:'선택',value:''},...db.materials.map(m=>({label:m.name+' '+m.spec+' ['+m.unit+']',value:m.id}))]}),need=input(g,'총 필요수량','','number',{min:0,step:'any'}),stock=input(g,'이번 실측 재고','','number',{min:0,step:'any'}),verified=input(g,'확인된 미입고량 (없으면 0)','','number',{min:0,step:'any'}),order=input(g,'실제 발주량 (미발주 시 공란)','','number',{min:0,step:'any'}),orderDate=input(g,'실제 발주일','','date'),eta=input(g,'자동 입고 예정일 (발주 + 10일)','','date'),short=e('p','부족량: 확인 필요','ws-danger');
   function update(){const a=qty(need.value),b=qty(stock.value),c=qty(verified.value),m=db.materials.find(x=>x.id===mat.value);short.textContent='부족량: '+(a!==null&&b!==null&&numeric(a)&&numeric(b)&& (c===null||numeric(c))?calcShortage(a,b,c)+' '+(m?.unit||'')+(c===null?' (미입고 미확인분 미반영)':''):'확인 필요');eta.value=autoReceiptDate(orderDate.value)}
   eta.readOnly=true;[need,stock,verified,orderDate,mat].forEach(x=>x.oninput=update);
-  const pendingHint=e('p','');g.append(pendingHint);mat.addEventListener('change',()=>{const m=db.materials.find(x=>x.id===mat.value);pendingHint.textContent=m?'현재 발주 이력상 입고예정: '+materialReceipt(m,'pending')+' (실측·단위 확인 후 미입고량 입력)':''});const item={mat,need,stock,verified,order,orderDate,eta};entries.push(item);card.append(short,btn('품목행 제거',()=>{entries.splice(entries.indexOf(item),1);card.remove()}));linebox.append(card)
+  const pendingHint=e('p','');g.append(pendingHint);mat.addEventListener('change',()=>{const m=db.materials.find(x=>x.id===mat.value);pendingHint.textContent=m?'현재 발주 이력상 입고예정: '+pendingText(materialLines(m))+' (실측·단위 확인 후 미입고량 입력)':''});const item={mat,need,stock,verified,order,orderDate,eta};entries.push(item);card.append(short,btn('품목행 제거',()=>{entries.splice(entries.indexOf(item),1);card.remove()}));linebox.append(card)
  }
  d.append(btn('＋ 품목행 추가',addLine));const notes=input(d,'검토 근거·비고', '', 'textarea');
  controls(d,async()=>{
