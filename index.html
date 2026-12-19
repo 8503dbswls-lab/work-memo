@@ -4,6 +4,7 @@
 textarea{font:inherit;color:inherit;border:1px solid #d7e1de;background:white;padding:8px;border-radius:9px;resize:vertical}p.note{white-space:pre-wrap;overflow-wrap:anywhere}
 
 #groupMode{width:100%;margin:8px 0 2px}#quickParent{margin:6px 0;color:#466461}#quickParent label{margin:6px 0}#quickParent input{width:100%}.parent{margin:10px 0 14px;padding:8px;background:#e7efed;border:1px solid #d7e1de;border-radius:13px}.parent-head{display:flex;gap:5px;align-items:center}.parent-toggle{flex:1;text-align:left;white-space:normal;background:transparent;border:0;padding:4px;font-weight:bold;overflow-wrap:anywhere}.parent-head .small-action{padding:4px 7px;font-size:12px}.parent progress{margin:3px 0;display:block}.parent .children{padding-left:9px}.parent .children article{margin:6px 0 0}.parent-status{font-size:11px;color:#14675c;margin:2px 0}.parent-complete .parent-toggle{color:#66807b}.tagline{font-size:11px;color:#526b65;overflow-wrap:anywhere}
+#orderTools{margin:8px 0}#orderScope{width:100%}.grip{cursor:grab;color:#46746e;padding:6px 2px;font-size:19px;user-select:none}.position{width:48px;text-align:center;padding:6px 2px;font-size:14px}.dropHere{outline:2px solid #147568}.parent-head{flex-wrap:wrap}.parent-toggle{min-width:90px}.position:focus{outline:2px solid #147568}
 </style><link rel="stylesheet" href="workspace.css">
 <section id=gate><h1>하루 업무노트</h1><p>WorkMemo · 이메일 로그인</p>
 <details id=settings><summary>이 PC의 연결 설정</summary>
@@ -25,8 +26,8 @@ textarea{font:inherit;color:inherit;border:1px solid #d7e1de;background:white;pa
 <datalist id=projectList></datalist><datalist id=categoryList></datalist>
 <p id=warn role=alert></p>
 <nav><button id=current>진행 목록</button><button id=archive>완료 이력</button></nav>
-<select id=groupMode aria-label="업무 분류 기준"><option value=category>업무 유형별</option><option value=project>프로젝트별</option><option value=priority>우선순위별 (기존 보기)</option></select>
-<input id=query placeholder="업무명 · 프로젝트 · 유형 · 날짜 검색" style="display:none">
+<select id=groupMode aria-label="업무 분류 기준"><option value=manual>내가 정한 순서</option><option value=category selected>업무 유형별</option><option value=project>프로젝트별</option><option value=priority>우선순위별 (기존 보기)</option></select>
+<div id=orderTools hidden><select id=orderScope aria-label="순서 지정 범위"><option value=global>전체 업무</option><option value=project>프로젝트별</option><option value=category>업무 유형별</option></select><p>⠿를 끌거나 번호 입력 후 Enter를 누르세요. 번호를 지우면 맨 아래로 이동합니다.</p></div><input id=query placeholder="업무명 · 프로젝트 · 유형 · 날짜 검색" style="display:none">
 <main></main>
 <details><summary>기록 관리 · 사용법</summary><p>업무명을 누르면 지시 시각, 요청자, 마감과 상태를 수정할 수 있습니다. 체크를 풀면 완료 시각이 지워지고 진행 목록으로 돌아갑니다. 날짜와 시간은 PC 기준입니다. 기존 기록의 확인되지 않은 시각은 미확인으로 표시합니다. 상세 보기에서 업무별 세부사항을 확인할 수 있습니다. 프로젝트와 업무 유형을 각각 지정하거나 비워 둘 수 있습니다. 상위 업무는 하위 업무가 모두 완료되면 자동으로 완료되며, 하위 업무가 다시 진행되면 자동으로 진행 중으로 바뀝니다. 상위 업무의 이름은 하위 업무를 추가할 때 만들거나 바꿀 수 있습니다.</p><p>동기화는 온라인에서 작동합니다. 백업은 이 PC에 저장됩니다.</p>
 <footer><button id=backup>백업 저장</button><button id=restore>첫 기록 가져오기</button><input type=file id=file hidden accept=".json"></footer></details>
@@ -36,9 +37,54 @@ const $=s=>document.getElementById(s), key='daily-work-v1:'+location.pathname, n
 let data=[],raw,historyMode=false,wide=false,item,main=document.querySelector('main')
 let session,base,api,rev,busy=false
 const collapsedParents=new Set()
-const groupLabel={category:'업무 유형',project:'프로젝트',priority:'우선순위'}
+const groupLabel={manual:'내가 정한 순서',category:'업무 유형',project:'프로젝트',priority:'우선순위'}
 try{const saved=localStorage.getItem('work-memo-parent-view');if(saved in groupLabel)groupMode.value=saved}catch{}
-if(!groupMode.value)groupMode.value='category'
+if(!['manual','category','project','priority'].includes(groupMode.value))groupMode.value='category'
+try{orderScope.value=localStorage.getItem('memo-order-scope')||'global'}catch{}
+if(!orderScope.value)orderScope.value='global'
+orderScope.onchange=()=>{try{localStorage.setItem('memo-order-scope',orderScope.value)}catch{}draw()}
+let dragging=null
+const arranging=()=>dragging||document.activeElement?.classList.contains('position')
+function moveOrder(list,source,n){
+ const assigned=list.filter(x=>x.rank>0&&x!==source)
+ if(n!==null){
+  for(const x of list)if(assigned.length<n-1&&x!==source&&!x.rank)assigned.push(x)
+  assigned.splice(n-1,0,source)
+ }
+ return new Map(assigned.map((x,i)=>[x,i+1]))
+}
+function orderList(rows,key,groupField){
+ const groups=new Map()
+ for(const t of rows){
+  const id=groupField?t[groupField]:t
+  if(!groups.has(id))groups.set(id,{id,rank:t[key]||0,rows:[]})
+  const entry=groups.get(id);entry.rows.push(t);if(t[key]>0)entry.rank=t[key]
+ }
+ const list=[...groups.values()].sort((a,b)=>(a.rank||Infinity)-(b.rank||Infinity))
+ const index=new Map(list.map((x,i)=>[x.id,i]))
+ function attach(row,holder,id,label){
+  const pos=index.get(id),source=list[pos]
+  if(!source)return
+  const grip=add(holder,'span','⠿');grip.className='grip';grip.draggable=true;grip.title='끌어서 순서 이동'
+  const box=add(holder,'input','');box.className='position';box.inputMode='numeric';box.placeholder='—';box.value=source.rank?String(pos+1):'';box.setAttribute('aria-label',label+' 순서')
+  const original=box.value
+  async function move(from,n){
+   if(busy||!data.includes(from.rows[0])){draw();return}
+   const ranks=moveOrder(list,from,n),updated=new Map()
+   for(const entry of list)for(const t of entry.rows)updated.set(t,ranks.get(entry)||0)
+   await commit(data.map(t=>updated.has(t)?{...t,[key]:updated.get(t)}:t))
+  }
+  box.onfocus=()=>box.select()
+  box.onkeydown=ev=>{if(ev.key==='Escape')box.value=original;if(['Escape','Enter'].includes(ev.key)){ev.preventDefault();box.blur()}}
+  box.onchange=()=>{const v=box.value.trim();if(v===original)return;if(v&&(!/^\d+$/.test(v)||Number(v)<1||Number(v)>list.length)){box.value=original;alert('1부터 '+list.length+'까지 입력하세요.');return}move(source,v?Number(v):null)}
+  grip.ondragstart=ev=>{if(busy){ev.preventDefault();return}dragging={list,source};ev.dataTransfer.setData('text/plain','memo-order');ev.dataTransfer.effectAllowed='move'}
+  grip.ondragend=()=>{dragging=null;document.querySelectorAll('.dropHere').forEach(n=>n.classList.remove('dropHere'))}
+  row.ondragover=ev=>{if(dragging?.list!==list)return;ev.preventDefault();ev.stopPropagation();row.classList.add('dropHere')}
+  row.ondragleave=()=>row.classList.remove('dropHere')
+  row.ondrop=ev=>{if(dragging?.list!==list)return;ev.preventDefault();ev.stopPropagation();row.classList.remove('dropHere');const from=dragging.source;dragging=null;if(from!==source)move(from,pos+1)}
+ }
+ return {attach,position:id=>index.get(id)??Infinity}
+}
 groupMode.onchange=()=>{try{localStorage.setItem('work-memo-parent-view',groupMode.value)}catch{}draw()}
 
 host.value='https://kixdwmfewvbiwwcrbzmx.supabase.co';pub.value='sb_publishable_9ATHhB-1Q3hO-1mo_9aHWg_j1M6pRTq';settings.hidden=true
@@ -106,7 +152,7 @@ setPass.onclick=()=>recoverPass(false)
 pw.onkeydown=e=>{if(e.key==='Enter')login.click()}
 logout.onclick=()=>{session=null;location.reload()}
 async function refresh(){
- if(!session||busy||edit.open||desk.hidden)return
+ if(arranging()||!session||busy||edit.open||desk.hidden)return
  lock(true)
  try{await token();await read()}catch{state.textContent='연결 실패 · 최신 상태 미확인. 새로고침 또는 다시 로그인하세요.'}
  finally{lock(false)}
@@ -128,11 +174,12 @@ async function commit(next){
 window.onbeforeunload=e=>{if(busy&&state.textContent==='저장 중…'){e.preventDefault();e.returnValue=''}}
 function add(parent,tag,value){let e=document.createElement(tag);e.textContent=value;parent.append(e);return e}
 function change(t){item=t;titleBox.value=t.name;start.value=t.start;person.value=t.person;editProject.value=t.project||'';editCategory.value=t.category||'';noteBox.value=t.note||'';priority.value=t.later==='yes'?'추후 진행':t.priority;due.value=t.due;end.value=t.end==='unknown'?'':t.end;endLabel.style.display=t.end?'block':'none';edit.showModal()}
-save.onclick=async()=>{if(!titleBox.value.trim()||(item.end&&start.value&&end.value&&end.value<start.value))return alert('업무명과 지시·완료 순서를 확인하세요.');if(await commit(data.map(t=>t===item?{...t,name:titleBox.value.trim(),note:noteBox.value.trim(),project:editProject.value.trim(),category:editCategory.value.trim(),start:start.value,person:person.value,priority:priority.value==='추후 진행'?'일반':priority.value,later:priority.value==='추후 진행'?'yes':'',due:due.value,end:t.end?(end.value||'unknown'):''}:t)))edit.close()}
+save.onclick=async()=>{if(!titleBox.value.trim()||(item.end&&start.value&&end.value&&end.value<start.value))return alert('업무명과 지시·완료 순서를 확인하세요.');if(await commit(data.map(t=>t===item?{...t,...(t.project!==editProject.value.trim()?{order_project:0,parentOrder_project:0}:{}),...(t.category!==editCategory.value.trim()?{order_category:0,parentOrder_category:0}:{}),name:titleBox.value.trim(),note:noteBox.value.trim(),project:editProject.value.trim(),category:editCategory.value.trim(),start:start.value,person:person.value,priority:priority.value==='추후 진행'?'일반':priority.value,later:priority.value==='추후 진행'?'yes':'',due:due.value,end:t.end?(end.value||'unknown'):''}:t)))edit.close()}
 quick.onsubmit=async e=>{e.preventDefault();if(!task.value.trim())return;historyMode=false;query.value='';if(await commit([...data,{name:task.value.trim(),start:now(),person:'',priority:'일반',note:'',project:quickProject.value.trim(),category:quickCategory.value.trim(),later:'',due:'',end:''}])){task.value='';quickProject.value=quickCategory.value='';quickParent.open=false}task.focus()}
 function draw(){
-const mode=groupMode.value, group=mode==='project'||mode==='category'
+const manual=groupMode.value==='manual'&&!historyMode,mode=manual?orderScope.value:groupMode.value, group=mode==='project'||mode==='category'
 const open=data.filter(t=>!t.end),closed=data.filter(t=>t.end).sort((a,b)=>b.end.localeCompare(a.end)),today=closed.filter(t=>t.end.startsWith(day()))
+orderTools.hidden=!manual
 const needle=query.value.trim().toLowerCase(), matches=t=>!needle||Object.values(t).map(fmt).join(' ').toLowerCase().includes(needle)
 const sortTasks=(a,b)=>Number(!!a.end)-Number(!!b.end)||Number(a.later==='yes')-Number(b.later==='yes')||rank.indexOf(a.priority)-rank.indexOf(b.priority)||(a.due||'z').localeCompare(b.due||'z')
 for(const [field,list] of [['project',projectList],['category',categoryList]]){
@@ -143,9 +190,15 @@ if(group){let groups=new Map;for(const t of data){if(t[mode]){if(!groups.has(t[m
 current.className=historyMode?'':'on';archive.className=historyMode?'on':''
 query.style.display=wide||historyMode?'block':'none';expand.textContent=wide?'간단히':'상세 보기'
 main.replaceChildren()
+const ordering=manual&&!needle
+orderTools.querySelector('p').textContent=needle?'검색어를 지우면 순서를 변경할 수 있습니다.':'⠿를 끌거나 번호를 입력하고 Enter를 누르세요. 빈칸은 하단에 표시됩니다.'
+const pools=new Map()
+function pool(t){const name=group?t[mode]||'':'';if(!pools.has(name))pools.set(name,orderList(open.filter(x=>!group||(x[mode]||'')===name),'order_'+mode));return pools.get(name)}
+const customSort=(a,b)=>manual?(Number(!!a.end)-Number(!!b.end)||pool(a).position(a)-pool(b).position(b)||sortTasks(a,b)):sortTasks(a,b)
 function taskRow(parent,t){
  let row=add(parent,'article',''),c=add(row,'input','');c.type='checkbox';c.checked=!!t.end;c.setAttribute('aria-label',t.name+' 완료')
- c.onchange=()=>{if(!t.end&&t.start&&now()<t.start){c.checked=false;return alert('지시 시각이 현재보다 늦습니다.')}commit(data.map(x=>x===t?{...x,end:t.end?'':now()}:x))}
+ c.onchange=()=>{if(!t.end&&t.start&&now()<t.start){c.checked=false;return alert('지시 시각이 현재보다 늦습니다.')}commit(data.map(x=>x===t?{...x,end:t.end?'':now(),order_global:0,order_project:0,order_category:0,parentOrder_project:0,parentOrder_category:0}:x))}
+ if(ordering&&!t.end)pool(t).attach(row,row,t,t.name)
  let btn=add(row,'button','');btn.onclick=()=>change(t)
  add(btn,t.end?'del':'span',t.name)
  const tags=mode==='project'?[t.category]:mode==='category'?[t.project]:[t.project,t.category]
@@ -166,11 +219,13 @@ function renameGroup(field,name){
 function grouped(parent,list,scope){
  const map=new Map;for(const t of list.filter(matches)){const k=t[mode]||'';if(!map.has(k))map.set(k,[]);map.get(k).push(t)}
  let pairs=[...map.entries()].sort((a,b)=>sortTasks([...a[1]].sort(sortTasks)[0],[...b[1]].sort(sortTasks)[0])||(a[0]||'￿').localeCompare(b[0]||'￿','ko'))
+ const parents=orderList(open.filter(t=>t[mode]),'parentOrder_'+mode,mode)
+ if(manual&&scope==='progress')pairs.sort(([a],[b])=>parents.position(a)-parents.position(b))
  for(const [name,items] of pairs){
-  if(!name){add(parent,'h3','상위 업무 미지정');items.sort(sortTasks).forEach(t=>taskRow(parent,t));continue}
+  if(!name){add(parent,'h3','상위 업무 미지정');items.sort(customSort).forEach(t=>taskRow(parent,t));continue}
   const all=data.filter(t=>t[mode]===name),count=all.filter(t=>t.end).length,done=count===all.length
   const card=add(parent,'section','');card.className='parent'+(done?' parent-complete':'')
-  const head=add(card,'div','');head.className='parent-head'
+  const head=add(card,'div','');head.className='parent-head';if(ordering&&scope==='progress')parents.attach(card,head,name,name)
   const key=JSON.stringify([mode,scope,name]);let hidden=collapsedParents.has(key)&&!needle
   const toggle=add(head,'button',(hidden?'▸ ':'▾ ')+name);toggle.className='parent-toggle';toggle.setAttribute('aria-expanded',String(!hidden))
   if(!historyMode){let plus=add(head,'button','＋ 하위');plus.className='small-action';plus.onclick=()=>{quickParent.open=true;(mode==='project'?quickProject:quickCategory).value=name;task.focus()}}
@@ -180,7 +235,7 @@ function grouped(parent,list,scope){
   if(done){const end=all.some(t=>t.end==='unknown')?'unknown':all.map(t=>t.end).sort().at(-1);status+=' · '+dateFmt(end)}
   add(card,'p',status+' · '+count+'/'+all.length+' 완료 · '+Math.round(100*count/all.length)+'%').className='parent-status'
   const children=add(card,'div','');children.className='children';children.hidden=hidden
-  items.sort(scope==='progress'?sortTasks:(a,b)=>b.end.localeCompare(a.end)).forEach(t=>taskRow(children,t))
+  items.sort(scope==='progress'?customSort:(a,b)=>b.end.localeCompare(a.end)).forEach(t=>taskRow(children,t))
   toggle.onclick=()=>{if(collapsedParents.has(key))collapsedParents.delete(key);else collapsedParents.add(key);draw()}
  }
 }
@@ -190,6 +245,7 @@ function section(name,list,scope,allowGroup){
  if(group&&allowGroup)grouped(main,list,scope);else list.forEach(t=>taskRow(main,t))
 }
 if(historyMode){let dated=closed.filter(t=>t.end!=='unknown');for(let date of new Set(dated.map(t=>t.end.slice(0,10))))section(date,dated.filter(t=>t.end.startsWith(date)),date,true);section('완료 일시 미확인',closed.filter(t=>t.end==='unknown'),'unknown',true)}
+else if(manual&&!group){section('진행 목록',[...open].sort(customSort),'progress',false);section('오늘 완료',today,'today',false)}
 else if(group){
  const activeGroups=new Set(open.map(t=>t[mode]).filter(Boolean))
  const shownToday=today.filter(t=>!t[mode]||!activeGroups.has(t[mode]))
@@ -201,5 +257,5 @@ if(!main.children.length)add(main,'h3',query.value?'검색 결과가 없습니�
 current.onclick=()=>{historyMode=false;query.value='';draw()};archive.onclick=()=>{historyMode=true;query.value='';draw()};expand.onclick=()=>{wide=!wide;query.value='';draw()};query.oninput=draw
 backup.onclick=()=>{let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));a.download='업무노트-'+day()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
 restore.onclick=()=>file.click();file.onchange=async()=>{try{let before=rev;let list=JSON.parse(await file.files[0].text());if(!Array.isArray(list)||!list.every(t=>['name','person','start','end','due'].every(k=>typeof t[k]==='string')&&rank.includes(t.priority)&&(t.note===undefined||typeof t.note==='string')&&(t.later===undefined||typeof t.later==='string')&&(t.project===undefined||typeof t.project==='string')&&(t.category===undefined||typeof t.category==='string')))throw Error();file.value='';if(before!==rev||busy)return alert('새로고침 후 다시 시도하세요.');if(data.length)return alert('기존 기록 보호를 위해 빈 계정에서만 가져올 수 있습니다.');if(confirm('클라우드에 백업 '+list.length+'건을 올릴까요?'))commit(list)}catch{alert('백업 파일을 확인하세요.')}file.value=''}
-draw();setInterval(()=>{if(!busy&&!edit.open)draw()},30000)
+draw();setInterval(()=>{if(!busy&&!edit.open&&!arranging())draw()},30000)
 </script><script src="workspace.js"></script></html>
