@@ -35,6 +35,7 @@ textarea{font:inherit;color:inherit;border:1px solid #d7e1de;background:white;pa
 </section><script>
 const $=s=>document.getElementById(s), key='daily-work-v1:'+location.pathname, now=()=>{let d=new Date;return new Date(+d-d.getTimezoneOffset()*60000).toISOString().slice(0,16)}, day=()=>now().slice(0,10), fmt=s=>String(s??'').replace('T',' '),dateFmt=s=>!s||s==='unknown'?'미확인':fmt(s),rank=['진행 중','긴급','일반','회신 대기']
 let data=[],raw,historyMode=false,wide=false,item,main=document.querySelector('main')
+let viewerOnly=false
 let session,base,api,rev,busy=false
 const collapsedParents=new Set()
 const groupLabel={manual:'내가 정한 순서',category:'업무 유형',project:'프로젝트',priority:'우선순위'}
@@ -123,9 +124,14 @@ login.onclick=async()=>{
  login.disabled=true;msg.textContent='연결 중…'
  try{
  await authenticate('password',{email:mail.value.trim(),password:pw.value})
- pw.value='';await read(true)
+ pw.value=''
+ const access=await request('/rest/v1/workspace_v1?select=owner')
+ if(access.length!==1){session=null;msg.textContent='접근 권한이 없습니다. 관리자에게 계정 승인을 요청하세요.';return}
+ viewerOnly=access[0].owner!==session.user.id
+ if(!viewerOnly)await read(true)
+ else await window.openSharedView()
  
- gate.hidden=true;desk.hidden=false;task.focus()
+ gate.hidden=true;desk.hidden=false;if(!viewerOnly)task.focus()
  }catch(e){msg.textContent=session?'저장소 연결 실패 · SQL 설정과 네트워크를 확인하세요.':'로그인 실패 · 계정과 연결 설정을 확인하세요.';session=null}
  finally{login.disabled=false}
 }
@@ -152,7 +158,7 @@ setPass.onclick=()=>recoverPass(false)
 pw.onkeydown=e=>{if(e.key==='Enter')login.click()}
 logout.onclick=()=>{session=null;location.reload()}
 async function refresh(){
- if(arranging()||!session||busy||edit.open||desk.hidden)return
+ if(viewerOnly||arranging()||!session||busy||edit.open||desk.hidden)return
  lock(true)
  try{await token();await read()}catch{state.textContent='연결 실패 · 최신 상태 미확인. 새로고침 또는 다시 로그인하세요.'}
  finally{lock(false)}
@@ -161,7 +167,7 @@ sync.onclick=()=>refresh()
 setInterval(()=>{if(!document.hidden)refresh()},20000)
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()})
 async function commit(next){
- if(busy||!session)return false
+ if(viewerOnly||busy||!session)return false
  lock(true);state.textContent='저장 중…';warn.textContent=''
  try{
  await token()
@@ -258,4 +264,4 @@ current.onclick=()=>{historyMode=false;query.value='';draw()};archive.onclick=()
 backup.onclick=()=>{let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));a.download='업무노트-'+day()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
 restore.onclick=()=>file.click();file.onchange=async()=>{try{let before=rev;let list=JSON.parse(await file.files[0].text());if(!Array.isArray(list)||!list.every(t=>['name','person','start','end','due'].every(k=>typeof t[k]==='string')&&rank.includes(t.priority)&&(t.note===undefined||typeof t.note==='string')&&(t.later===undefined||typeof t.later==='string')&&(t.project===undefined||typeof t.project==='string')&&(t.category===undefined||typeof t.category==='string')))throw Error();file.value='';if(before!==rev||busy)return alert('새로고침 후 다시 시도하세요.');if(data.length)return alert('기존 기록 보호를 위해 빈 계정에서만 가져올 수 있습니다.');if(confirm('클라우드에 백업 '+list.length+'건을 올릴까요?'))commit(list)}catch{alert('백업 파일을 확인하세요.')}file.value=''}
 draw();setInterval(()=>{if(!busy&&!edit.open&&!arranging())draw()},30000)
-</script><script src="workspace.js"></script></html>
+</script><script src="workspace.js?v=roles1"></script></html>
