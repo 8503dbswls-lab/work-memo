@@ -18,6 +18,13 @@ body.workspace-wide{max-width:1240px;padding:22px}
 .ws-metric.danger strong,.ws-danger{color:#a62d27!important}
 .ws-card{margin:10px 0}
 .ws-card h3{margin:0 0 6px}
+.ws-change-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:18px}
+.ws-change{border-left:4px solid #bd641b}
+.ws-change-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:8px}
+.ws-change-head time{color:#6a7885;font-size:12px;white-space:nowrap}
+.ws-change-row{display:grid;grid-template-columns:minmax(105px,34%) minmax(0,1fr);gap:10px;padding:7px 0;border-top:1px solid #edf1f3;font-size:13px}
+.ws-change-row strong{color:#344b5e}
+.ws-change-row span{overflow-wrap:anywhere}
 .ws-tablewrap{overflow-x:auto;background:white;border:1px solid #dce4e8;border-radius:8px}
 .ws-table{width:100%;border-collapse:collapse;font-size:13px;text-align:left}
 .ws-table th{background:#e9eef2;color:#354b60;font-weight:600;white-space:nowrap}
@@ -70,6 +77,10 @@ body.workspace-wide{max-width:1240px;padding:22px}
  .ws-metric{padding:12px;min-height:86px}
  .ws-metric strong{font-size:23px}
  .ws-card{padding:12px;border-radius:10px}
+ .ws-change-list{grid-template-columns:1fr;gap:8px}
+ .ws-change-head{display:block}
+ .ws-change-head time{display:block;margin-top:3px}
+ .ws-change-row{grid-template-columns:minmax(88px,32%) minmax(0,1fr);font-size:14px}
  .ws-grid{grid-template-columns:1fr}
  .ws-child .ws-stage{grid-template-columns:1fr}
  .ws-dialog{width:calc(100vw - 16px);max-height:calc(100dvh - 16px);padding:14px;border-radius:12px}
