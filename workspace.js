@@ -9,9 +9,11 @@ window.openSharedView=async()=>{
  memo.hidden=true;document.getElementById('state').textContent='직원 계정 · 조회 전용';
  await navigate('dashboard')
 };
-const endpoint = '/rest/v1/workspace_v1', staffEndpoint='/rest/v1/workspace_shared_v1';
+const endpoint = '/rest/v1/workspace_v1', staffEndpoint='/rest/v1/workspace_shared_v1', printEndpoint='/rest/v1/field_print_log';
+const workspaceOwner='cfe0fa88-d8ae-4dcb-8d4f-5013932309b9';
 const blank = () => ({version:1,nextId:1,projects:[],materials:[],suppliers:[],reviews:[],events:[],changes:[]});
 let db=blank(), revision=null, loading=false, page='memo', history=false, purchaseTab='review', month='', lastError='', popup=null;
+let lastFieldPrint=null,printLogLoaded=false,printLogError=false,printPending=false,printRecording=false;
 const clone = x => structuredClone(x);
 const e = (tag, txt, cls) => {const node=document.createElement(tag);if(txt!==undefined)node.textContent=String(txt);if(cls)node.className=cls;return node};
 const append=(p,...children)=>{p.append(...children);return p};
@@ -185,6 +187,20 @@ async function saveDB(next){
  finally{loading=false;lock(false);render()}
  return ok
 }
+async function loadLastFieldPrint(){
+ if(printLogLoaded||!session)return;printLogLoaded=true;printLogError=false;
+ try{await token();const rows=await request(printEndpoint+'?owner=eq.'+workspaceOwner+'&select=owner,printed_by,printed_at&order=printed_at.desc&limit=1');lastFieldPrint=rows[0]||null}
+ catch{printLogError=true}
+ if(page==='field'&&!loading)render()
+}
+async function recordFieldPrint(){
+ if(printRecording||!session)return;printRecording=true;
+ try{await token();const rows=await request(printEndpoint,{owner:workspaceOwner,printed_by:session.user.id,source:'field'},'POST');lastFieldPrint=rows[0]||null;printLogLoaded=true;printLogError=false;if(page==='field')render()}
+ catch{printLogError=true;if(page==='field')render();alert('인쇄 일시 저장에 실패했습니다. 인터넷 연결 후 다시 시도해주세요.')}
+ finally{printRecording=false}
+}
+window.addEventListener('beforeprint',()=>{if(page==='field')printPending=true});
+window.addEventListener('afterprint',()=>{if(printPending){printPending=false;recordFieldPrint()}});
 const tabs=[['dashboard','현황판'],['memo','업무메모'],['projects','프로젝트'],['calendar','일정'],['purchase','재고·발주'],['field','현장전달용']];
 function navigate(next){if(loading||(viewing()&&!['dashboard','projects','calendar','field'].includes(next)))return;page=next;memo.hidden=page!=='memo';panel.hidden=page==='memo';document.body.classList.toggle('workspace-wide',page!=='memo');for(const b of nav.children)b.classList.toggle('active',b.dataset.page===page);if(page!=='memo'){if(!revision)return load();else render()}}
 for(const [key,label] of tabs){const b=btn(label,()=>navigate(key));b.dataset.page=key;nav.append(b)}nav.querySelector('[data-page="memo"]').classList.add('active');
@@ -320,7 +336,10 @@ function eventDialog(ev,date){
 }
 function fieldPage(){
  const start=today(),end=new Date(Date.UTC(+start.slice(0,4),+start.slice(5,7)+1,1)).toISOString().slice(0,10),cutoff=offset(end,-1);
- section('현장 전달용',[btn('인쇄 / PDF',()=>window.print(),'primary')]);
+ section('현장 전달용',[btn('인쇄 / PDF',()=>{printPending=true;window.print()},'primary')]);
+ const printed=lastFieldPrint?'마지막 인쇄 창 종료: '+changedAtText(lastFieldPrint.printed_at)+' · '+(lastFieldPrint.printed_by===workspaceOwner?'관리자':'직원 계정'):printLogError?'마지막 인쇄 기록을 불러오지 못했습니다.':printLogLoaded?'아직 인쇄 기록이 없습니다.':'마지막 인쇄 기록 확인 중…';
+ row(printed+' · 브라우저는 실제 출력과 취소를 구분하지 못합니다.','ws-print-status ws-no-print');
+ if(!printLogLoaded)loadLastFieldPrint();
  panel.append(e('style',`
  .delivery{max-width:920px;margin:auto;background:white;padding:20px;color:#172535;font-family:"Malgun Gothic",sans-serif}
  .delivery .issue{display:flex;justify-content:space-between;align-items:baseline;border-bottom:3px solid #172535;padding-bottom:9px;font-size:14px}
