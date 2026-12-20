@@ -58,6 +58,7 @@ body.workspace-wide{max-width:1240px;padding:22px}
 .ws-field .check-cell{text-align:center;width:55px}
 .ws-group-start td{border-top:2px solid #b2c0cb}
 #ws-print-header{display:none}
+.ws-print-status{background:#edf4f7;border:1px solid #d7e2e7;border-radius:8px;padding:10px 12px;margin:0 0 12px!important;color:#40586b!important}
 @media(max-width:700px){
  body.workspace-wide{padding:8px;max-width:none;font-size:15px}
  #workspace-nav{position:sticky;top:0;z-index:20;flex-wrap:nowrap;overflow-x:auto;overscroll-behavior-x:contain;margin:0 -8px 12px;padding:8px;background:#f4f6f5;border-bottom:1px solid #ccd8dc;scrollbar-width:none}
