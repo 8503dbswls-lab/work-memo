@@ -27,7 +27,7 @@ textarea{font:inherit;color:inherit;border:1px solid #d7e1de;background:white;pa
 <p id=warn role=alert></p>
 <nav><button id=current>진행 목록</button><button id=archive>완료 이력</button></nav>
 <select id=groupMode aria-label="업무 분류 기준"><option value=manual>내가 정한 순서</option><option value=category selected>업무 유형별</option><option value=project>프로젝트별</option><option value=priority>우선순위별 (기존 보기)</option></select>
-<div id=orderTools hidden><select id=orderScope aria-label="순서 지정 범위"><option value=global>전체 업무</option><option value=project>프로젝트별</option><option value=category>업무 유형별</option></select><p>⠿를 끌거나 번호 입력 후 Enter를 누르세요. 번호를 지우면 맨 아래로 이동합니다.</p></div>
+<div id=orderTools hidden><select id=orderScope aria-label="순서 지정 범위"><option value=global>전체 업무</option><option value=project>프로젝트별</option><option value=category>업무 유형별</option></select><p>긴급 업무는 1·2·3, 여유 업무는 A·B·C 순서로 표시됩니다. ⠿를 끌거나 순위를 입력하세요.</p></div>
 <input id=query placeholder="업무명 · 프로젝트 · 유형 · 날짜 검색" style="display:none">
 <main></main>
 <details id=adminHelp><summary>기록 관리 · 사용법</summary><p>업무명을 누르면 지시 시각, 요청자, 마감과 상태를 수정할 수 있습니다. 체크를 풀면 완료 시각이 지워지고 진행 목록으로 돌아갑니다. 날짜와 시간은 PC 기준입니다. 기존 기록의 확인되지 않은 시각은 미확인으로 표시합니다. 상세 보기에서 업무별 세부사항을 확인할 수 있습니다. 프로젝트와 업무 유형을 각각 지정하거나 비워 둘 수 있습니다. 상위 업무는 하위 업무가 모두 완료되면 자동으로 완료되며, 하위 업무가 다시 진행되면 자동으로 진행 중으로 바뀝니다. 상위 업무의 이름은 하위 업무를 추가할 때 만들거나 바꿀 수 있습니다. 업무메모는 관리자 전용입니다.</p><p>동기화는 온라인에서 작동합니다. 백업은 이 PC에 저장됩니다.</p>
@@ -55,7 +55,21 @@ function moveOrder(list,source,n){
  }
  return new Map(assigned.map((x,i)=>[x,i+1]))
 }
-function orderList(rows,key,groupField){
+function orderMark(i,style){
+ if(style!=='letter')return String(i+1)
+ let n=i+1,out=''
+ while(n){n--;out=String.fromCharCode(65+n%26)+out;n=Math.floor(n/26)}
+ return out
+}
+function orderValue(value,style){
+ if(style==='letter'){
+  const v=value.toUpperCase();if(!/^[A-Z]+$/.test(v))return null
+  let n=0;for(const c of v)n=n*26+c.charCodeAt(0)-64
+  return n
+ }
+ return /^\d+$/.test(value)?Number(value):null
+}
+function orderList(rows,key,groupField,style='number'){
  const groups=new Map()
  for(const t of rows){
   const id=groupField?t[groupField]:t
@@ -68,7 +82,7 @@ function orderList(rows,key,groupField){
   const pos=index.get(id),source=list[pos]
   if(!source)return
   const grip=add(holder,'span','⠿');grip.className='grip';grip.draggable=true;grip.title='끌어서 순서 이동'
-  const box=add(holder,'input','');box.className='position';box.inputMode='numeric';box.placeholder='—';box.value=source.rank?String(pos+1):'';box.setAttribute('aria-label',label+' 순서')
+  const box=add(holder,'input','');box.className='position';box.inputMode=style==='letter'?'text':'numeric';box.placeholder=style==='letter'?'A':'—';box.value=source.rank?orderMark(pos,style):'';box.setAttribute('aria-label',label+' '+(style==='letter'?'여유 업무 순서':'긴급 업무 순서'))
   const original=box.value
   async function move(from,n){
    if(busy||!data.includes(from.rows[0])){draw();return}
@@ -78,7 +92,7 @@ function orderList(rows,key,groupField){
   }
   box.onfocus=()=>box.select()
   box.onkeydown=ev=>{if(ev.key==='Escape')box.value=original;if(['Escape','Enter'].includes(ev.key)){ev.preventDefault();box.blur()}}
-  box.onchange=()=>{const v=box.value.trim();if(v===original)return;if(v&&(!/^\d+$/.test(v)||Number(v)<1||Number(v)>list.length)){box.value=original;alert('1부터 '+list.length+'까지 입력하세요.');return}move(source,v?Number(v):null)}
+  box.onchange=()=>{const v=box.value.trim().toUpperCase();if(v===original)return;const n=v?orderValue(v,style):null;if(v&&(!n||n>list.length)){box.value=original;alert(style==='letter'?'A부터 '+orderMark(list.length-1,'letter')+'까지 입력하세요.':'1부터 '+list.length+'까지 입력하세요.');return}move(source,n)}
   grip.ondragstart=ev=>{if(busy){ev.preventDefault();return}dragging={list,source};ev.dataTransfer.setData('text/plain','memo-order');ev.dataTransfer.effectAllowed='move'}
   grip.ondragend=()=>{dragging=null;document.querySelectorAll('.dropHere').forEach(n=>n.classList.remove('dropHere'))}
   row.ondragover=ev=>{if(dragging?.list!==list)return;ev.preventDefault();ev.stopPropagation();row.classList.add('dropHere')}
@@ -229,10 +243,14 @@ current.className=historyMode?'':'on';archive.className=historyMode?'on':''
 query.style.display=wide||historyMode?'block':'none';expand.textContent=wide?'간단히':'상세 보기'
 main.replaceChildren()
 const ordering=!readOnly&&manual&&!needle
-orderTools.querySelector('p').textContent=needle?'검색어를 지우면 순서를 변경할 수 있습니다.':'⠿를 끌거나 번호를 입력하고 Enter를 누르세요. 빈칸은 하단에 표시됩니다.'
+orderTools.querySelector('p').textContent=needle?'검색어를 지우면 순서를 변경할 수 있습니다.':'긴급 업무는 1·2·3, 여유 업무는 A·B·C 순서입니다. ⠿를 끌거나 순위를 입력하세요.'
 const pools=new Map()
-function pool(t){const name=group?t[mode]||'':'';if(!pools.has(name))pools.set(name,orderList(open.filter(x=>!group||(x[mode]||'')===name),'order_'+mode));return pools.get(name)}
-const customSort=(a,b)=>manual?(Number(!!a.end)-Number(!!b.end)||pool(a).position(a)-pool(b).position(b)||sortTasks(a,b)):sortTasks(a,b)
+function pool(t){
+ const name=group?t[mode]||'':'',later=t.later==='yes',id=name+'|'+(later?'later':'urgent')
+ if(!pools.has(id))pools.set(id,orderList(open.filter(x=>(!group||(x[mode]||'')===name)&&((x.later==='yes')===later)),'order_'+mode,null,later?'letter':'number'))
+ return pools.get(id)
+}
+const customSort=(a,b)=>manual?(Number(!!a.end)-Number(!!b.end)||Number(a.later==='yes')-Number(b.later==='yes')||pool(a).position(a)-pool(b).position(b)||sortTasks(a,b)):sortTasks(a,b)
 function taskRow(parent,t){
  let row=add(parent,'article',''),c=add(row,'input','');c.type='checkbox';c.checked=!!t.end;c.disabled=readOnly;c.setAttribute('aria-label',t.name+' 완료')
  c.onchange=()=>{if(readOnly){c.checked=!!t.end;return}if(!t.end&&t.start&&now()<t.start){c.checked=false;return alert('지시 시각이 현재보다 늦습니다.')}commit(data.map(x=>x===t?{...x,end:t.end?'':now(),order_global:0,order_project:0,order_category:0,parentOrder_project:0,parentOrder_category:0}:x))}
