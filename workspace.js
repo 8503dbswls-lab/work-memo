@@ -161,7 +161,7 @@ async function removeSalesChange(change,d,button){
  }finally{button.disabled=false}
 }
 function changeHistoryDialog(changes){
- const d=dialog('수주 특이사항 및 변동 이력');d.append(e('p','수주의 납기·수량·종류·규격·예정/확정·취소 변경만 기록합니다. 재고 및 발주 변경은 포함하지 않습니다.'));
+ const d=dialog('수주 특이사항 및 변동 이력');d.append(e('p','새 프로젝트 등록과 수주의 납기·수량·종류·규격·예정/확정·취소 변경을 기록합니다.'));
  for(const change of changes){const card=append(e('div',undefined,'ws-card ws-change'),e('h3',(change.projectCode||'프로젝트')+' · '+(change.customer||'고객사 미입력')),e('p',changedAtText(change.changedAt)));for(const item of change.items||[])card.append(append(e('div',undefined,'ws-change-row'),e('strong',item.field),e('span',displayValue(item.before)+' → '+displayValue(item.after))));
   if(!viewing()&&change.id){
    const remove=btn('이력 삭제',()=>removeSalesChange(change,d,remove));
@@ -326,7 +326,25 @@ function projectDialog(existing){
   p.children=entries.map(x=>({...x.obj,dispatch:x.dates.dispatch.value,office:x.office.value,product:x.product.value.trim(),spec:x.spec.value.trim(),qty:qty(x.quantity.value),note:x.remarks.value.trim(),paint:x.paint.checked,install:x.install.checked,dates:Object.fromEntries(stages.filter(([k])=>k!=='paint'&&k!=='install'||(k==='paint'?x.paint.checked:x.install.checked)).map(([k])=>[k,x.dates[k].value]))}));
   if(p.children.some(c=>!c.dispatch&&c.dates.pack&&c.dates.pack!==existing?.children.find(old=>old.id===c.id)?.dates.pack)&&!confirm('출고 형태가 미확인인 제품이 있습니다. 그대로 포장일을 기록할까요?'))return false;
   if(p.children.some(c=>stages.some(([k])=>c.dates[k]&&(!validDate(c.dates[k])||c.dates[k]>today()))||c.dates.install&&(!c.dates.ship||c.dates.install<c.dates.ship))){alert('완료일은 오늘 이전이어야 하며 설치일은 출고일 이후여야 합니다.');return false}
-  const major=existing?majorProjectChanges(existing,p):[];if(existing&&fingerprint(existing)!==fingerprint(p))p.changed=true;const next=clone(db);if(existing){next.projects=next.projects.map(x=>x.id===p.id?p:x);if(major.length)(next.changes??=[]).push({id:crypto.randomUUID(),projectId:p.id,projectCode:p.code,customer:p.customer,changedAt:new Date().toISOString(),items:major})}else{p.code=idLabel(next.nextId++);next.projects.push(p)}return saveDB(next)
+  const next=clone(db);
+  let changes;
+  if(existing){
+   if(fingerprint(existing)!==fingerprint(p))p.changed=true;
+   next.projects=next.projects.map(x=>x.id===p.id?p:x);
+   changes=majorProjectChanges(existing,p);
+  }else{
+   p.code=idLabel(next.nextId++);
+   next.projects.push(p);
+   const status=p.cancelled?'취소':p.planned?'예정':'확정';
+   changes=[{field:'새 프로젝트 등록',before:'미등록',after:status+' · 납기 '+formatDate(p)}];
+  }
+  if(changes.length){
+   (next.changes??=[]).push({
+    id:crypto.randomUUID(),projectId:p.id,projectCode:p.code,
+    customer:p.customer,changedAt:new Date().toISOString(),items:changes
+   });
+  }
+  return saveDB(next)
  })
 }
 function stageDialog(p,c,k){if(viewing())return projectDialog(p);
