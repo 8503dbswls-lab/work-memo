@@ -112,16 +112,18 @@ const allCategoriesDone=p=>purchaseCountsReady(p)&&purchaseCategories.every(([ke
 const purchasePending=p=>!p.cancelled&&!p.planned&&unshipped(p)&&(!legacyPurchaseComplete(p)&&(!allCategoriesDone(p)||p.children.some(c=>!c.dates.ship&&!c.dates.purchase)));
 const pending=()=>purchaseUnits(db.projects).filter(purchasePending);
 function childPurchaseComplete(p,c){
- if(p.cancelled||p.planned)return false;
- if(viewing())return typeof c.purchaseComplete==='boolean'?c.purchaseComplete:Boolean(c.dates.ship||c.dates.purchase);
- return !purchasePending(purchaseUnit(p,c));
+ if(p.cancelled)return false;
+ if(c.dates.ship)return true;
+ if(viewing())return typeof c.purchaseComplete==='boolean'?c.purchaseComplete:Boolean(c.dates.purchase);
+ const unit=purchaseUnit(p,c);
+ return legacyPurchaseComplete(unit)||Boolean(c.dates.purchase&&allCategoriesDone(unit));
 }
 function projectPurchaseComplete(p){
  return p.children.length>0&&p.children.every(c=>childPurchaseComplete(p,c));
 }
 function projectPurchaseBadge(p,c){
  const complete=childPurchaseComplete(p,c);
- return pill(complete?'완료':'미완료',complete?'good':'warn');
+ return pill(complete?('완료'+(c.dates.purchase?' · '+c.dates.purchase:'')):'미완료',complete?'good':'warn');
 }
 function projectPurchaseStatus(p){
  if(p.cancelled)return '수주 취소';
