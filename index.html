@@ -69,7 +69,7 @@ function orderValue(value,style){
  }
  return /^\d+$/.test(value)?Number(value):null
 }
-function orderList(rows,key,groupField,style='number'){
+function orderList(rows,key,groupField,style='number',allowSwitch=false){
  const groups=new Map()
  for(const t of rows){
   const id=groupField?t[groupField]:t
@@ -82,7 +82,7 @@ function orderList(rows,key,groupField,style='number'){
   const pos=index.get(id),source=list[pos]
   if(!source)return
   const grip=add(holder,'span','⠿');grip.className='grip';grip.draggable=true;grip.title='끌어서 순서 이동'
-  const box=add(holder,'input','');box.className='position';box.inputMode=style==='letter'?'text':'numeric';box.placeholder=style==='letter'?'A':'—';box.value=source.rank?orderMark(pos,style):'';box.setAttribute('aria-label',label+' '+(style==='letter'?'여유 업무 순서':'긴급 업무 순서'))
+  const box=add(holder,'input','');box.className='position';box.inputMode=allowSwitch?'text':style==='letter'?'text':'numeric';box.placeholder=style==='letter'?'A':'—';box.value=source.rank?orderMark(pos,style):'';box.setAttribute('aria-label',label+' 순서 (숫자 또는 영문)')
   const original=box.value
   async function move(from,n){
    if(busy||!data.includes(from.rows[0])){draw();return}
@@ -90,9 +90,32 @@ function orderList(rows,key,groupField,style='number'){
    for(const entry of list)for(const t of entry.rows)updated.set(t,ranks.get(entry)||0)
    await commit(data.map(t=>updated.has(t)?{...t,[key]:updated.get(t)}:t))
   }
+  async function switchStyle(targetStyle,n){
+   const task=source.rows[0],targetLater=targetStyle==='letter',scope=key.replace('order_','')
+   const sameScope=x=>scope==='global'||x[scope]===task[scope]
+   const peers=data.filter(x=>!x.end&&x!==task&&sameScope(x))
+   const target=peers.filter(x=>(x.later==='yes')===targetLater)
+   if(n<1||n>target.length+1){box.value=original;alert(targetStyle==='letter'?'A부터 '+orderMark(target.length,'letter')+'까지 입력하세요.':'1부터 '+(target.length+1)+'까지 입력하세요.');return}
+   const assigned=target.filter(x=>x[key]>0).sort((a,b)=>a[key]-b[key]),loose=target.filter(x=>!x[key])
+   while(assigned.length<n-1&&loose.length)assigned.push(loose.shift())
+   assigned.splice(n-1,0,task)
+   const targetRanks=new Map(assigned.map((x,i)=>[x,i+1]))
+   const old=peers.filter(x=>(x.later==='yes')!==targetLater&&x[key]>0).sort((a,b)=>a[key]-b[key])
+   const oldRanks=new Map(old.map((x,i)=>[x,i+1]))
+   await commit(data.map(x=>x===task?{...x,later:targetLater?'yes':'no',[key]:targetRanks.get(x)}:targetRanks.has(x)?{...x,[key]:targetRanks.get(x)}:oldRanks.has(x)?{...x,[key]:oldRanks.get(x)}:x))
+  }
   box.onfocus=()=>box.select()
   box.onkeydown=ev=>{if(ev.key==='Escape')box.value=original;if(['Escape','Enter'].includes(ev.key)){ev.preventDefault();box.blur()}}
-  box.onchange=()=>{const v=box.value.trim().toUpperCase();if(v===original)return;const n=v?orderValue(v,style):null;if(v&&(!n||n>list.length)){box.value=original;alert(style==='letter'?'A부터 '+orderMark(list.length-1,'letter')+'까지 입력하세요.':'1부터 '+list.length+'까지 입력하세요.');return}move(source,n)}
+  box.onchange=()=>{
+   const v=box.value.trim().toUpperCase();if(v===original)return
+   if(!v){move(source,null);return}
+   const typedStyle=/^\d+$/.test(v)?'number':/^[A-Z]+$/.test(v)?'letter':''
+   const n=typedStyle?orderValue(v,typedStyle):null
+   if(!typedStyle||!n){box.value=original;alert('숫자 또는 영문 순위를 입력하세요.');return}
+   if(allowSwitch&&typedStyle!==style){switchStyle(typedStyle,n);return}
+   if(n>list.length){box.value=original;alert(style==='letter'?'A부터 '+orderMark(list.length-1,'letter')+'까지 입력하세요.':'1부터 '+list.length+'까지 입력하세요.');return}
+   move(source,n)
+  }
   grip.ondragstart=ev=>{if(busy){ev.preventDefault();return}dragging={list,source};ev.dataTransfer.setData('text/plain','memo-order');ev.dataTransfer.effectAllowed='move'}
   grip.ondragend=()=>{dragging=null;document.querySelectorAll('.dropHere').forEach(n=>n.classList.remove('dropHere'))}
   row.ondragover=ev=>{if(dragging?.list!==list)return;ev.preventDefault();ev.stopPropagation();row.classList.add('dropHere')}
@@ -247,7 +270,7 @@ orderTools.querySelector('p').textContent=needle?'검색어를 지우면 순서�
 const pools=new Map()
 function pool(t){
  const name=group?t[mode]||'':'',later=t.later==='yes',id=name+'|'+(later?'later':'urgent')
- if(!pools.has(id))pools.set(id,orderList(open.filter(x=>(!group||(x[mode]||'')===name)&&((x.later==='yes')===later)),'order_'+mode,null,later?'letter':'number'))
+ if(!pools.has(id))pools.set(id,orderList(open.filter(x=>(!group||(x[mode]||'')===name)&&((x.later==='yes')===later)),'order_'+mode,null,later?'letter':'number',true))
  return pools.get(id)
 }
 const customSort=(a,b)=>manual?(Number(!!a.end)-Number(!!b.end)||Number(a.later==='yes')-Number(b.later==='yes')||pool(a).position(a)-pool(b).position(b)||sortTasks(a,b)):sortTasks(a,b)
