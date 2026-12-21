@@ -185,8 +185,12 @@ setPass.onclick=async()=>{
 cancelRecovery.onclick=()=>{recoveryToken=null;newPass.value=repeatPass.value='';setRecoveryMode(false);msg.textContent=''}
 pw.onkeydown=e=>{if(e.key==='Enter')login.click()}
 logout.onclick=async()=>{if(session){try{await fetch(base+'/auth/v1/logout?scope=local',{method:'POST',headers:{apikey:api,Authorization:'Bearer '+session.access_token},signal:AbortSignal.timeout(5000)})}catch{}}session=null;data=[];location.reload()}
+function memoEditing(){
+ const focused=document.activeElement;
+ return edit.open||quickParent.open||Boolean(focused?.matches('input, textarea, select')&&document.getElementById('memo-panel').contains(focused));
+}
 async function refresh(){
- if(viewerOnly||arranging()||!session||busy||edit.open||desk.hidden)return
+ if(viewerOnly||arranging()||!session||busy||memoEditing()||desk.hidden)return
  lock(true)
  try{await token();await read()}catch{if(readOnly){data=[];rev=null;if(edit.open)edit.close();draw()}state.textContent='연결 실패 · 최신 상태 미확인. 새로고침 또는 다시 로그인하세요.'}
  finally{lock(false)}
@@ -292,7 +296,7 @@ if(!main.children.length)add(main,'h3',readOnly&&data.length===0?'아직 직원�
 current.onclick=()=>{historyMode=false;query.value='';draw()};archive.onclick=()=>{historyMode=true;query.value='';draw()};expand.onclick=()=>{wide=!wide;query.value='';draw()};query.oninput=draw
 backup.onclick=()=>{if(readOnly)return;let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));a.download='업무노트-'+day()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
 restore.onclick=()=>{if(!readOnly)file.click()};file.onchange=async()=>{if(readOnly)return;try{let before=rev;let list=JSON.parse(await file.files[0].text());if(!Array.isArray(list)||!list.every(t=>['name','person','start','end','due'].every(k=>typeof t[k]==='string')&&rank.includes(t.priority)&&(t.note===undefined||typeof t.note==='string')&&(t.later===undefined||typeof t.later==='string')&&(t.project===undefined||typeof t.project==='string')&&(t.category===undefined||typeof t.category==='string')))throw Error();file.value='';if(before!==rev||busy)return alert('새로고침 후 다시 시도하세요.');if(data.length)return alert('기존 기록 보호를 위해 빈 계정에서만 가져올 수 있습니다.');if(confirm('클라우드에 백업 '+list.length+'건을 올릴까요?'))commit(list.map(t=>({...t,shared:'no'})))}catch{alert('백업 파일을 확인하세요.')}file.value=''}
-draw();setInterval(()=>{if(!busy&&!edit.open&&!arranging())draw()},30000)
-</script><script src="workspace.js?v=sales1"></script></html>
+draw();setInterval(()=>{if(!busy&&!memoEditing()&&!arranging())draw()},30000)
+</script><script src="workspace.js?v=work2"></script></html>
 
 
