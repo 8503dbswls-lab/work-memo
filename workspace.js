@@ -241,7 +241,8 @@ const stateLabel=c=>completed(c)?'완료':c.dates.ship?'설치 대기':paintStat
 const qty=v=>v===''||v===null||v===undefined?null:Number(v);
 const numeric=v=>Number.isFinite(v)&&v>=0;
 const calcShortage=(required,stock,verified)=>required===null||stock===null?null:Math.max(0,required-stock-(verified??0));
-const eligibleForField=(p,cutoff)=>!p.cancelled&&unshipped(p)&&(!validDate(p.due)||p.due<=cutoff);
+const isHeld=p=>String(p.dueText||'').trim()==='보류';
+const eligibleForField=(p,cutoff)=>!p.cancelled&&!isHeld(p)&&unshipped(p)&&(!validDate(p.due)||p.due<=cutoff);
 const AUTO_RECEIPT_DAYS=10;
 // Effective receipt is derived from the order date; real confirmations always take priority.
 const lineOrders=l=>[...(l.ordered>0?[{qty:l.ordered,date:l.orderDate,eta:l.eta,received:l.received,receivedDate:l.receivedDate,receiptStatus:l.receiptStatus,index:-1}]:[]),...(l.orders||[]).map((o,i)=>({...o,index:i}))];
@@ -610,7 +611,7 @@ function monthCalendar(value){
  for(let n=1;n<=last;n++){
   const dt=value+'-'+String(n).padStart(2,'0'),cell=e('div',undefined,'ws-cal-cell'+(dt===today()?' today':''));
   cell.append(e('strong',n));
-  for(const p of db.projects.filter(p=>p.due===dt)){
+  for(const p of db.projects.filter(p=>!isHeld(p)&&p.due===dt)){
    const b=btn(p.code+' '+p.customer+(p.planned?' (예정)':''),()=>projectDialog(p),'event'+(p.planned?' planned':''));
    b.style.whiteSpace='normal';cell.append(b);
   }
@@ -631,7 +632,7 @@ function calendar(){
  panel.append(append(e('div',undefined,'ws-actions'),btn('‹ 이전',()=>shift(-1)),forward,btn('이번 달',()=>{month=current;render()})));
  monthCalendar(month);
  monthCalendar(shiftMonth(month,1));
- panel.append(e('h2','납기일 미정'),...db.projects.filter(p=>active(p)&&!validDate(p.due)).map(p=>btn(p.code+' · '+p.customer+' · '+formatDate(p),()=>projectDialog(p))))
+ panel.append(e('h2','납기일 미정'),...db.projects.filter(p=>active(p)&&!isHeld(p)&&!validDate(p.due)).map(p=>btn(p.code+' · '+p.customer+' · '+formatDate(p),()=>projectDialog(p))))
 }
 function eventDialog(ev,date){
  const d=dialog(viewing()?'일정 상세':ev?'일정 수정':'기타 일정 추가'),title=input(d,'일정명',ev?.title||''),dt=input(d,'일자',ev?.date||date,'date'),notes=input(d,'비고',ev?.note||'','textarea');
