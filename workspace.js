@@ -149,9 +149,24 @@ function majorProjectChanges(before,after){
  for(const current of after.children)if(!oldChildren.has(current.id)){const label=after.code+'-'+String(current.seq).padStart(2,'0');add(label+' 제품','없음','추가 · '+current.product+' × '+displayValue(current.qty))}
  return result
 }
+async function removeSalesChange(change,d,button){
+ if(viewing()||button.disabled||!confirm('선택한 변동 이력 한 건을 삭제할까요?'))return;
+ button.disabled=true;
+ try{
+  const next=clone(db);
+  next.changes=(next.changes||[]).filter(item=>item.id!==change.id);
+  if(await saveDB(next))d.close();
+ }finally{button.disabled=false}
+}
 function changeHistoryDialog(changes){
  const d=dialog('수주 특이사항 및 변동 이력');d.append(e('p','수주의 납기·수량·종류·규격·예정/확정·취소 변경만 기록합니다. 재고 및 발주 변경은 포함하지 않습니다.'));
- for(const change of changes){const card=append(e('div',undefined,'ws-card ws-change'),e('h3',(change.projectCode||'프로젝트')+' · '+(change.customer||'고객사 미입력')),e('p',changedAtText(change.changedAt)));for(const item of change.items||[])card.append(append(e('div',undefined,'ws-change-row'),e('strong',item.field),e('span',displayValue(item.before)+' → '+displayValue(item.after))));d.append(card)}
+ for(const change of changes){const card=append(e('div',undefined,'ws-card ws-change'),e('h3',(change.projectCode||'프로젝트')+' · '+(change.customer||'고객사 미입력')),e('p',changedAtText(change.changedAt)));for(const item of change.items||[])card.append(append(e('div',undefined,'ws-change-row'),e('strong',item.field),e('span',displayValue(item.before)+' → '+displayValue(item.after))));
+  if(!viewing()&&change.id){
+   const remove=btn('이력 삭제',()=>removeSalesChange(change,d,remove));
+   card.append(remove);
+  }
+  d.append(card)
+ }
  d.append(btn('닫기',()=>d.close()))
 }
 function table(headers,rows,cls=''){
@@ -280,6 +295,14 @@ function projectDialog(existing){
  const p=existing?clone(existing):{id:crypto.randomUUID(),code:idLabel(db.nextId),customer:'',due:'',dueText:'',planned:false,contact:'',phone:'',address:'',note:'',children:[],nextChild:1};
  const d=dialog(p.code+(viewing()?' · 상세':existing?' · 수정':' · 새 프로젝트')),g=e('div',undefined,'ws-grid');d.append(g);
  const customer=input(g,'고객사',p.customer,'text',{required:true}),due=input(g,'납기일',p.due,'date'),dueText=input(g,'납기 메모 (날짜 미정 시)',p.dueText),contact=input(g,'고객사 담당자',p.contact),phone=input(g,'연락처',p.phone,'tel'),address=input(g,'납기처 / 주소',p.address),planned=input(d,'예정 건 (기본 확정)',p.planned,'checkbox'),cancelled=input(d,'수주 취소',p.cancelled||false,'checkbox'),note=input(d,'프로젝트 비고',p.note,'textarea');
+ const orderFields=[];
+ if(!viewing()){
+  const orderGrid=e('div',undefined,'ws-grid');
+  d.append(e('h2','프로젝트별 발주 수량'),orderGrid);
+  for(const [key,label] of [['glass','유리'],['motor','모터'],['filter','필터'],['control','컨트롤']]){
+   orderFields.push([key,input(orderGrid,label,p.purchaseCounts?.[key]??'','number',{min:0,step:1})]);
+  }
+ }
  const list=e('div'),entries=[];d.append(e('h2','제품 정보'),list);
  function addChild(c){
   const obj=c||{id:crypto.randomUUID(),seq:p.nextChild++,product:'',spec:'',qty:1,paint:false,install:false,note:'',dates:{}};
@@ -292,6 +315,10 @@ function projectDialog(existing){
  }
  p.children.forEach(addChild);if(!viewing()){if(!p.children.length)addChild();d.append(btn('＋ 제품 추가',()=>addChild()))}
  controls(d,async()=>{
+  if(orderFields.some(([,field])=>field.validity.badInput||field.value!==''&&(!Number.isSafeInteger(Number(field.value))||Number(field.value)<0))){
+   alert('발주 수량은 0 이상의 정수로 입력하세요. 미확인 수량은 비워둘 수 있습니다.');return false
+  }
+  p.purchaseCounts=Object.fromEntries(orderFields.map(([key,field])=>[key,qty(field.value)]));
   if(!customer.value.trim()||!entries.length||entries.some(x=>!x.product.value.trim()||(x.quantity.value!==''&&(!Number.isInteger(Number(x.quantity.value))||Number(x.quantity.value)<=0)))){alert('고객사, 제품명, 양의 정수 수량을 확인하세요.');return false}
   p.customer=customer.value.trim();p.due=due.value;p.dueText=dueText.value.trim();p.contact=contact.value.trim();p.phone=phone.value.trim();p.address=address.value.trim();p.planned=planned.checked;p.cancelled=cancelled.checked;p.cancelledAt=p.cancelled?(existing?.cancelledAt||new Date().toISOString()):'';p.note=note.value.trim();
   p.children=entries.map(x=>({...x.obj,dispatch:x.dates.dispatch.value,office:x.office.value,product:x.product.value.trim(),spec:x.spec.value.trim(),qty:qty(x.quantity.value),note:x.remarks.value.trim(),paint:x.paint.checked,install:x.install.checked,dates:Object.fromEntries(stages.filter(([k])=>k!=='paint'&&k!=='install'||(k==='paint'?x.paint.checked:x.install.checked)).map(([k])=>[k,x.dates[k].value]))}));
