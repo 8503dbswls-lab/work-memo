@@ -361,17 +361,40 @@ function stageDialog(p,c,k){if(viewing())return projectDialog(p);
   return saveDB(next)
  })
 }
-function calendar(){
- if(!month)month=today().slice(0,7);
- const first=month+'-01',start=new Date(first+'T00:00:00Z').getUTCDay(),nextMonth=new Date(Date.UTC(+month.slice(0,4),+month.slice(5,7),1)).toISOString().slice(0,7),last=Number(offset(nextMonth+'-01',-1).slice(-2));
- const shift=n=>{month=new Date(Date.UTC(+month.slice(0,4),+month.slice(5,7)-1+n,1)).toISOString().slice(0,7);render()};
- section('일정관리',[btn('＋ 기타 일정',()=>eventDialog(null,today()),'primary')]);
- const controls=append(e('div',undefined,'ws-actions'),btn('‹ 이전',()=>shift(-1)),e('strong',month.replace('-','년 ')+'월'),btn('다음 ›',()=>shift(1)),btn('오늘',()=>{month=today().slice(0,7);render()}));panel.append(controls);
- const cal=e('div',undefined,'ws-calendar');['일','월','화','수','목','금','토'].forEach(x=>cal.append(e('div',x,'ws-cal-head')));
+function shiftMonth(value,n){
+ return new Date(Date.UTC(+value.slice(0,4),+value.slice(5,7)-1+n,1)).toISOString().slice(0,7);
+}
+function monthCalendar(value){
+ const first=value+'-01',start=new Date(first+'T00:00:00Z').getUTCDay();
+ const last=Number(offset(shiftMonth(value,1)+'-01',-1).slice(-2));
+ const cal=e('div',undefined,'ws-calendar');
+ ['일','월','화','수','목','금','토'].forEach(x=>cal.append(e('div',x,'ws-cal-head')));
  for(let i=0;i<start;i++)cal.append(e('div','','ws-cal-cell'));
- for(let n=1;n<=last;n++){const dt=month+'-'+String(n).padStart(2,'0'),cell=e('div',undefined,'ws-cal-cell'+(dt===today()?' today':''));cell.append(e('strong',n));for(const p of db.projects.filter(p=>p.due===dt)){const b=btn(p.code+' '+p.customer+(p.planned?' (예정)':''),()=>projectDialog(p),'event'+(p.planned?' planned':''));b.style.whiteSpace='normal';cell.append(b)}
- for(const ev of db.events.filter(x=>x.date===dt)){const b=btn(ev.title,()=>eventDialog(ev,dt),'event');b.style.whiteSpace='normal';cell.append(b)}cal.append(cell)}
- for(let i=(start+last)%7;i&&i<7;i++)cal.append(e('div','','ws-cal-cell'));panel.append(cal,e('h2','납기일 미정'),...db.projects.filter(p=>active(p)&&!validDate(p.due)).map(p=>btn(p.code+' · '+p.customer+' · '+formatDate(p),()=>projectDialog(p))))
+ for(let n=1;n<=last;n++){
+  const dt=value+'-'+String(n).padStart(2,'0'),cell=e('div',undefined,'ws-cal-cell'+(dt===today()?' today':''));
+  cell.append(e('strong',n));
+  for(const p of db.projects.filter(p=>p.due===dt)){
+   const b=btn(p.code+' '+p.customer+(p.planned?' (예정)':''),()=>projectDialog(p),'event'+(p.planned?' planned':''));
+   b.style.whiteSpace='normal';cell.append(b);
+  }
+  for(const ev of db.events.filter(x=>x.date===dt)){
+   const b=btn(ev.title,()=>eventDialog(ev,dt),'event');b.style.whiteSpace='normal';cell.append(b);
+  }
+  cal.append(cell);
+ }
+ for(let i=(start+last)%7;i&&i<7;i++)cal.append(e('div','','ws-cal-cell'));
+ panel.append(e('h2',value.replace('-','년 ')+'월'),cal);
+}
+function calendar(){
+ const current=today().slice(0,7);
+ if(!month||month>current)month=current;
+ const shift=n=>{month=shiftMonth(month,n);if(month>current)month=current;render()};
+ section('일정관리',[btn('＋ 기타 일정',()=>eventDialog(null,today()),'primary')]);
+ const forward=btn('다음 ›',()=>shift(1));forward.disabled=month>=current;
+ panel.append(append(e('div',undefined,'ws-actions'),btn('‹ 이전',()=>shift(-1)),forward,btn('이번 달',()=>{month=current;render()})));
+ monthCalendar(month);
+ monthCalendar(shiftMonth(month,1));
+ panel.append(e('h2','납기일 미정'),...db.projects.filter(p=>active(p)&&!validDate(p.due)).map(p=>btn(p.code+' · '+p.customer+' · '+formatDate(p),()=>projectDialog(p))))
 }
 function eventDialog(ev,date){
  const d=dialog(viewing()?'일정 상세':ev?'일정 수정':'기타 일정 추가'),title=input(d,'일정명',ev?.title||''),dt=input(d,'일자',ev?.date||date,'date'),notes=input(d,'비고',ev?.note||'','textarea');
