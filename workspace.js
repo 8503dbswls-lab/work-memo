@@ -354,7 +354,7 @@ async function load(){
  loading=true;lock(true);lastError='';if(!revision)render();
  try{if(session)await token();let rows=await request((viewing()?staffEndpoint:endpoint)+'?select=rev,payload');
  if(rows.length!==1||rows[0].payload?.version!==1)throw Error('storage');
- if(page==='field'&&revision===rows[0].rev){redraw=false;return}
+ if((page==='field'||page==='projects')&&revision===rows[0].rev){redraw=false;return}
  db=viewing()?{...blank(),projects:rows[0].payload.projects,events:rows[0].payload.events,changes:rows[0].payload.changes||[]}:rows[0].payload;revision=rows[0].rev;
  }catch(err){if(viewing()){db=blank();popup?.close()}revision=null;lastError='프로젝트 저장소에 연결되지 않았습니다. 관리자에게 연결 설정을 확인하세요.'}
  finally{loading=false;lock(false);if(redraw)render()}
@@ -825,7 +825,7 @@ function reviewDialog(){
  },'검토 기록 저장')
 }
 setInterval(()=>{if(viewing()&&!document.hidden&&!popup&&!busy&&!loading)load()},60000);
-setInterval(()=>{if(page!=='memo'&&page!=='field'&&!popup&&!loading&&revision)render()},60000);
+setInterval(()=>{if(page!=='memo'&&page!=='field'&&page!=='projects'&&!popup&&!loading&&revision)render()},60000);
 window.addEventListener('beforeunload',ev=>{if(loading){ev.preventDefault();ev.returnValue=''}});
 })();
 
