@@ -296,13 +296,26 @@ function renameGroup(field,name){
  if(data.some(t=>t[field]===n.trim())&&!confirm('같은 이름의 상위 업무가 있습니다. 두 그룹을 합칠까요?'))return
  commit(data.map(t=>t[field]===name?{...t,[field]:n.trim()}:t))
 }
+function renderTaskList(parent,items,scope){
+ const sorted=[...items].sort(scope==='progress'?customSort:(a,b)=>b.end.localeCompare(a.end))
+ if(!manual||scope!=='progress'){sorted.forEach(t=>taskRow(parent,t));return}
+ const later=t=>!t.end&&t.later==='yes'
+ sorted.filter(t=>!later(t)).forEach(t=>taskRow(parent,t))
+ const deferred=sorted.filter(later)
+ if(deferred.length){
+  const heading=add(parent,'h3','추후 일정 · '+deferred.length)
+  heading.style.borderTop='1px solid currentColor'
+  heading.style.paddingTop='0.65rem'
+  deferred.forEach(t=>taskRow(parent,t))
+ }
+}
 function grouped(parent,list,scope){
  const map=new Map;for(const t of list.filter(matches)){const k=t[mode]||'';if(!map.has(k))map.set(k,[]);map.get(k).push(t)}
  let pairs=[...map.entries()].sort((a,b)=>sortTasks([...a[1]].sort(sortTasks)[0],[...b[1]].sort(sortTasks)[0])||(a[0]||'￿').localeCompare(b[0]||'￿','ko'))
  const parents=orderList(open.filter(t=>t[mode]),'parentOrder_'+mode,mode)
  if(manual&&scope==='progress')pairs.sort(([a],[b])=>parents.position(a)-parents.position(b))
  for(const [name,items] of pairs){
-  if(!name){add(parent,'h3','상위 업무 미지정');items.sort(customSort).forEach(t=>taskRow(parent,t));continue}
+  if(!name){add(parent,'h3','상위 업무 미지정');renderTaskList(parent,items,scope);continue}
   const all=data.filter(t=>t[mode]===name),count=all.filter(t=>t.end).length,done=count===all.length
   const card=add(parent,'section','');card.className='parent'+(done?' parent-complete':'')
   const head=add(card,'div','');head.className='parent-head';if(ordering&&scope==='progress')parents.attach(card,head,name,name)
@@ -315,7 +328,7 @@ function grouped(parent,list,scope){
   if(done){const end=all.some(t=>t.end==='unknown')?'unknown':all.map(t=>t.end).sort().at(-1);status+=' · '+dateFmt(end)}
   add(card,'p',(readOnly?'공유 업무 기준 · ':'')+status+' · '+count+'/'+all.length+' 완료 · '+Math.round(100*count/all.length)+'%').className='parent-status'
   const children=add(card,'div','');children.className='children';children.hidden=hidden
-  items.sort(scope==='progress'?customSort:(a,b)=>b.end.localeCompare(a.end)).forEach(t=>taskRow(children,t))
+  renderTaskList(children,items,scope)
   toggle.onclick=()=>{if(collapsedParents.has(key))collapsedParents.delete(key);else collapsedParents.add(key);draw()}
  }
 }
@@ -325,7 +338,7 @@ function section(name,list,scope,allowGroup){
  if(group&&allowGroup)grouped(main,list,scope);else list.forEach(t=>taskRow(main,t))
 }
 if(historyMode){let dated=closed.filter(t=>t.end!=='unknown');for(let date of new Set(dated.map(t=>t.end.slice(0,10))))section(date,dated.filter(t=>t.end.startsWith(date)),date,true);section('완료 일시 미확인',closed.filter(t=>t.end==='unknown'),'unknown',true)}
-else if(manual&&!group){section('진행 목록',[...open].sort(customSort),'progress',false);section('오늘 완료',today,'today',false)}
+else if(manual&&!group){section('진행 목록',open.filter(t=>t.later!=='yes').sort(customSort),'progress',false);section('추후 일정',open.filter(t=>t.later==='yes').sort(customSort),'later',false);section('오늘 완료',today,'today',false)}
 else if(group){
  const activeGroups=new Set(open.map(t=>t[mode]).filter(Boolean))
  const shownToday=today.filter(t=>!t[mode]||!activeGroups.has(t[mode]))
