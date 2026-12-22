@@ -204,10 +204,16 @@ function purchaseTotals(projects,key){
  const remaining=ready.filter(p=>outstandingCategory(p,key));
  return {required:ready.reduce((n,p)=>n+(knownCount(categoryCount(p,key))?categoryCount(p,key):0),0),pending:remaining.reduce((n,p)=>n+categoryCount(p,key),0),unknown:ready.filter(p=>categoryStatus(p,key)==='unknown').length,ids:remaining.filter(p=>categoryDetailsReady(p,key)).map(p=>p.id),unconfirmed:remaining.filter(p=>!categoryDetailsReady(p,key)).length};
 }
-const nextReview=()=>{
- const earliest=pending().map(p=>p.due).filter(validDate).sort()[0];
- return earliest?offset(earliest,-10):'';
-};
+function purchaseReviewBasis(products){
+ const dated=sorted(products.filter(p=>validDate(p.due)));
+ if(!dated.length)return null;
+ const due=dated[0].due;
+ return {due,reviewDate:offset(due,-10),products:dated.filter(p=>p.due===due)};
+}
+function reviewBasisText(basis){
+ const codes=basis.products.map(p=>p.code+(p.planned?' (예정)':'')).join(', ');
+ return '기준 프로젝트 '+codes+' · 납기일 '+basis.due;
+}
 const sorted=ps=>[...ps].sort((a,b)=>(a.due||'9999').localeCompare(b.due||'9999')||a.code.localeCompare(b.code));
 const dispatchName=c=>c.dispatch||'미확인';
 const dispatchOptions=[{value:'',label:'미확인'},'현장 조립','완제품 출고'];
@@ -446,8 +452,15 @@ function dashboard(){
   if(!changes.length)list.append(empty('기록된 수주 변동사항이 없습니다.'));
   panel.append(top,list)
  }
- if(!viewing()){const nr=nextReview(),unknown=pending().filter(p=>!validDate(p.due));const review=append(e('div',undefined,'ws-card'),e('h3','다음 최소 발주 검토일'),e('strong',nr?nr+' · '+dd(nr):unknown.length?'납기일 확인 필요':'미발주 제품 없음',nr&&diff(nr)<=0?'ws-danger':''),e('p','미발주 제품 '+pending().length+'건 · 납기 미정 '+unknown.length+'건'),btn('발주 검토',()=>navigate('purchase')));
- panel.append(review)}panel.append(e('h2','납기·진행 현황'));
+ if(!viewing()){
+  const products=pending(),basis=purchaseReviewBasis(products),nr=basis?.reviewDate;
+  const unknown=products.filter(p=>!validDate(p.due));
+  const review=append(e('div',undefined,'ws-card'),e('h3','다음 최소 발주 검토일'),e('strong',nr?nr+' · '+dd(nr):unknown.length?'납기일 확인 필요':'미발주 제품 없음',nr&&diff(nr)<=0?'ws-danger':''));
+  if(basis)review.append(e('p',reviewBasisText(basis)));
+  review.append(e('p','미발주 제품 '+products.length+'건 · 납기 미정 '+unknown.length+'건'),btn('발주 검토',()=>navigate('purchase')));
+  panel.append(review);
+ }
+ panel.append(e('h2','납기·진행 현황'));
  const rows=sorted(running).flatMap(p=>p.children.filter(c=>!completed(c)).map(c=>[childLabel(p,c),p.customer,c.product+' × '+(c.qty??'미정'),pill(p.planned?'예정':validDate(p.due)?'확정':'미정',p.planned||!validDate(p.due)?'warn':'good'),formatDate(p),deliveryRegion(p.address),c.dates.ship?'출고 완료':pill(dd(p.due),(!p.planned&&diff(p.due)!==null&&diff(p.due)<=0)?'danger':''),progressCell(c,p),btn('보기',()=>projectDialog(p))]));
  panel.append(rows.length?table(['프로젝트','고객사','제품','구분','납기일','납기처','D-Day','진행',''],rows):empty('등록된 진행 프로젝트가 없습니다.'));
  if(viewing())return;
@@ -906,8 +919,11 @@ function purchasePage(){
  section('재고·발주 관리',[btn('새 발주 검토',reviewDialog,'primary')]);
  panel.append(append(e('div',undefined,'ws-actions'),...([['review','발주 검토 / 이력'],['material','품목·재고'],['supplier','공급처']].map(([k,n])=>btn(n,()=>{purchaseTab=k;render()},purchaseTab===k?'primary':'')))));
  if(purchaseTab==='review'){
-  const nr=nextReview(),ps=sorted(pending());
-  panel.append(append(e('div',undefined,'ws-card'),e('h3','다음 최소 검토일'),e('strong',nr?nr+' · '+dd(nr):ps.length?'납기 미정 · 확인 필요':'미발주 제품 없음',nr&&diff(nr)<=0?'ws-danger':''),e('p','납기 예정 건도 포함하여 미발주 또는 재확인이 필요한 제품 중 가장 빠른 납기일의 10일 전입니다.')));
+  const ps=sorted(pending()),basis=purchaseReviewBasis(ps),nr=basis?.reviewDate;
+  const review=append(e('div',undefined,'ws-card'),e('h3','다음 최소 검토일'),e('strong',nr?nr+' · '+dd(nr):ps.length?'납기 미정 · 확인 필요':'미발주 제품 없음',nr&&diff(nr)<=0?'ws-danger':''));
+  if(basis)review.append(e('p',reviewBasisText(basis)));
+  review.append(e('p','납기 예정 건도 포함하여 미발주 또는 재확인이 필요한 제품 중 가장 빠른 납기일의 10일 전입니다.'));
+  panel.append(review);
   panel.append(e('h2','생산요청서 완료 · 자재별 필요수량'));
   row('미출고 제품별 생산요청서가 완료된 경우에 집계합니다. 납기 예정 건도 포함하며, 미확인 수량은 별도로 표시합니다.');
   const totalRows=purchaseCategories.map(([key,label])=>{const t=purchaseTotals(purchaseUnits(db.projects),key);return [label,t.required+'개',t.pending+'개',t.unknown+'건',t.unconfirmed+'건',t.ids.length?btn(label+' 전체 발주완료',()=>completeCategoryPurchases(key,t.ids),'primary'):'—']});
