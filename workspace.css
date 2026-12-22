@@ -68,6 +68,10 @@ body.workspace-wide{max-width:1240px;padding:22px}
  .ws-project-mobile{display:grid;gap:8px;margin:8px 0}
  .ws-project-product{display:grid;gap:3px;padding:10px;border:1px solid #dce4e8;border-radius:8px}
  .ws-project-product strong{font-size:16px}
+ .ws-project-product-heading{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+ .ws-project-product-heading strong{min-width:0;overflow-wrap:anywhere}
+ .ws-project-percent{flex:none;font-size:20px;font-weight:750;font-variant-numeric:tabular-nums;color:#14675c;line-height:1.2}
+ .ws-project-count{font-size:13px;color:#526779}
  .ws-project-product small{font-weight:700;color:#526779}
  .ws-project-next{font-weight:700;color:#14675c}
  .ws-project-stage-toggle{display:block;min-height:42px}

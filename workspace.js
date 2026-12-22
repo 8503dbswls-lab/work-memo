@@ -473,9 +473,17 @@ function projectMobileSummary(p,children){
  for(const c of children){
   const stage=stages.findLast(([key])=>applicable(c,key)&&(key==='purchase'?childPurchaseComplete(p,c):Boolean(c.dates[key])));
   const product=e('div',undefined,'ws-project-product');
-  product.append(e('small',childLabel(p,c)),e('strong',c.product+' × '+(c.qty??'미정')));
-  if(nextOnly||completed(c))product.append(e('span',nextProjectCheck(p,c)));
-  else product.append(e('span',stage?'마지막 완료 · '+stage[1]:'완료 기록 미확인'),e('span','다음 확인 · '+nextProjectCheck(p,c),'ws-project-next'));
+  const name=e('strong',c.product+' × '+(c.qty??'미정'));
+  const heading=append(e('div',undefined,'ws-project-product-heading'),name);
+  product.append(e('small',childLabel(p,c)),heading);
+  if(!p.cancelled){
+   const {done,total,percent}=productProgress(c,p);
+   heading.append(e('span',percent+'%','ws-project-percent'));
+   const lastStage=!nextOnly&&!completed(c)&&stage?' · 마지막 완료: '+stage[1]:'';
+   product.append(e('span',done+'/'+total+'단계 완료'+lastStage,'ws-project-count'));
+  }
+  if(nextOnly)product.append(e('span',nextProjectCheck(p,c)));
+  else if(!completed(c))product.append(e('span','다음 확인 · '+nextProjectCheck(p,c),'ws-project-next'));
   if(c.dispatch)product.append(e('span','출고 형태 · '+c.dispatch));
   list.append(product);
  }
