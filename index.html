@@ -13,7 +13,7 @@ textarea{font:inherit;color:inherit;border:1px solid #d7e1de;background:white;pa
 <label>공개 키<input id=pub placeholder="sb_publishable_…"></label></details>
 <label>이메일<input type=email id=mail autocomplete=username></label>
 <label>비밀번호<input type=password id=pw autocomplete=current-password></label>
-<button class=on id=login>로그인</button><details id=reset><summary style="margin-top:16px">처음 비밀번호 설정 · 재설정</summary>
+<button class=on id=login>로그인</button> <button type=button id=publicStaffButton>직원 화면 보기</button><details id=reset><summary style="margin-top:16px">처음 비밀번호 설정 · 재설정</summary>
 <p>위 이메일을 입력하고 비밀번호 설정 링크를 요청하세요. 받은 메일에서 링크를 누르면 이 사이트에서 새 비밀번호를 설정할 수 있습니다.</p>
 <button id=sendCode>비밀번호 설정 링크 받기</button>
 <section id=recoveryPanel hidden><label>새 비밀번호 (12자 이상)<input type=password id=newPass autocomplete=new-password></label>
@@ -129,7 +129,7 @@ groupMode.onchange=()=>{try{localStorage.setItem('work-memo-parent-view',groupMo
 host.value='https://kixdwmfewvbiwwcrbzmx.supabase.co';pub.value='sb_publishable_9ATHhB-1Q3hO-1mo_9aHWg_j1M6pRTq';settings.hidden=true
 async function request(path,body,method=body?'POST':'GET'){
  const headers={apikey:api,'Content-Type':'application/json'}
- if(path.startsWith('/rest')){headers.Authorization='Bearer '+session.access_token;headers.Prefer='return=representation'}
+ if(path.startsWith('/rest')&&session){headers.Authorization='Bearer '+session.access_token;headers.Prefer='return=representation'}
  let r=await fetch(base+path,{method,headers,body:JSON.stringify(body),cache:'no-store',signal:AbortSignal.timeout(15000)})
  if(!r.ok)throw Error(String(r.status))
  return r.json()
@@ -232,7 +232,14 @@ async function refresh(){
  try{await token();await read()}catch{if(readOnly){data=[];rev=null;if(edit.open)edit.close();draw()}state.textContent='연결 실패 · 최신 상태 미확인. 새로고침 또는 다시 로그인하세요.'}
  finally{lock(false)}
 }
-sync.onclick=()=>refresh()
+sync.onclick=()=>window.publicStaff?location.reload():refresh()
+publicStaffButton.onclick=async()=>{
+ if(login.disabled||recoveryToken)return
+ base=host.value.trim();api=pub.value.trim();window.publicStaff=true
+ viewerOnly=readOnly=true;configureRole()
+ accessBadge.textContent='공개 · 조회 전용';logout.textContent='로그인 화면';sync.hidden=true
+ gate.hidden=true;desk.hidden=false;await window.openSharedView()
+}
 setInterval(()=>{if(!document.hidden)refresh()},20000)
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()})
 async function commit(next){
@@ -351,6 +358,6 @@ current.onclick=()=>{historyMode=false;query.value='';draw()};archive.onclick=()
 backup.onclick=()=>{if(readOnly)return;let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));a.download='업무노트-'+day()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
 restore.onclick=()=>{if(!readOnly)file.click()};file.onchange=async()=>{if(readOnly)return;try{let before=rev;let list=JSON.parse(await file.files[0].text());if(!Array.isArray(list)||!list.every(t=>['name','person','start','end','due'].every(k=>typeof t[k]==='string')&&rank.includes(t.priority)&&(t.note===undefined||typeof t.note==='string')&&(t.later===undefined||typeof t.later==='string')&&(t.project===undefined||typeof t.project==='string')&&(t.category===undefined||typeof t.category==='string')))throw Error();file.value='';if(before!==rev||busy)return alert('새로고침 후 다시 시도하세요.');if(data.length)return alert('기존 기록 보호를 위해 빈 계정에서만 가져올 수 있습니다.');if(confirm('클라우드에 백업 '+list.length+'건을 올릴까요?'))commit(list.map(t=>({...t,shared:'no'})))}catch{alert('백업 파일을 확인하세요.')}file.value=''}
 draw();setInterval(()=>{if(!busy&&!memoEditing()&&!arranging())draw()},30000)
-</script><script src="workspace.js?v=hold-exclusion1"></script></html>
+</script><script src="workspace.js?v=public-staff1"></script></html>
 
 
