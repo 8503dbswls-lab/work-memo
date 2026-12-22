@@ -348,10 +348,10 @@ const csvCell=v=>'"'+String(v??'').replace(/^[=+\-@\t\r]/,"'$&").replaceAll('"',
 function csv(name,heads,rows){fileDownload(name,'\ufeff'+[heads,...rows].map(r=>r.map(csvCell).join(',')).join('\r\n'),'text/csv;charset=utf-8')}
 function exportProjects(){csv('프로젝트-'+today()+'.csv',['프로젝트','제품번호','고객사','납기일','구분','담당자','전화','납기처','제품','규격','수량',...productionColumns.map(x=>x[1]),'도장 색상','완료일','비고'],db.projects.flatMap(p=>p.children.map(c=>[p.code,childLabel(p,c),p.customer,formatDate(p),p.planned?'예정':'확정',p.contact,p.phone,p.address,c.product,c.spec,c.qty,...productionColumns.map(([k])=>k==='purchase'?(childPurchaseComplete(p,c)?'완료':'미완료'):k==='dispatch'?dispatchName(c):k==='paint'&&paintStatus(c)==='unknown'?'미확인':applicable(c,k)?c.dates[k]||'':'해당 없음'),paintColorLabel(c),completeDate(c),c.note])))}
 async function load(){
- if(loading||!session)return;
+ if(loading||(!session&&!window.publicStaff))return;
  if(busy){lastError='업무메모 동기화 중입니다. 잠시 후 다시 연결하세요.';render();return}
  loading=true;lock(true);lastError='';render();
- try{await token();let rows=await request((viewing()?staffEndpoint:endpoint)+'?select=rev,payload');
+ try{if(session)await token();let rows=await request((viewing()?staffEndpoint:endpoint)+'?select=rev,payload');
  if(rows.length!==1||rows[0].payload?.version!==1)throw Error('storage');
  db=viewing()?{...blank(),projects:rows[0].payload.projects,events:rows[0].payload.events,changes:rows[0].payload.changes||[]}:rows[0].payload;revision=rows[0].rev;
  }catch(err){if(viewing()){db=blank();popup?.close()}revision=null;lastError='프로젝트 저장소에 연결되지 않았습니다. 관리자에게 연결 설정을 확인하세요.'}
@@ -642,7 +642,7 @@ function eventDialog(ev,date){
 function fieldPage(){
  const start=today(),end=new Date(Date.UTC(+start.slice(0,4),+start.slice(5,7)+1,1)).toISOString().slice(0,10),cutoff=offset(end,-1);
  section('현장 전달용',[btn('인쇄 / PDF',()=>{printPending=true;window.print()},'primary')]);
- const printed=lastFieldPrint?'마지막 인쇄 창 종료: '+changedAtText(lastFieldPrint.printed_at)+' · '+(lastFieldPrint.printed_by===workspaceOwner?'관리자':'직원 계정'):printLogError?'마지막 인쇄 기록을 불러오지 못했습니다.':printLogLoaded?'아직 인쇄 기록이 없습니다.':'마지막 인쇄 기록 확인 중…';
+ const printed=window.publicStaff?'인쇄 이력은 로그인 후 확인할 수 있습니다.':lastFieldPrint?'마지막 인쇄 창 종료: '+changedAtText(lastFieldPrint.printed_at)+' · '+(lastFieldPrint.printed_by===workspaceOwner?'관리자':'직원 계정'):printLogError?'마지막 인쇄 기록을 불러오지 못했습니다.':printLogLoaded?'아직 인쇄 기록이 없습니다.':'마지막 인쇄 기록 확인 중…';
  row(printed+' · 브라우저는 실제 출력과 취소를 구분하지 못합니다.','ws-print-status ws-no-print');
  if(!printLogLoaded)loadLastFieldPrint();
  panel.append(e('style',`
