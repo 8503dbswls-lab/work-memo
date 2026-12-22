@@ -259,6 +259,10 @@ function change(t){item=t;titleBox.value=t.name;start.value=t.start;person.value
 save.onclick=async()=>{if(readOnly)return;if(!titleBox.value.trim()||(item.end&&start.value&&end.value&&end.value<start.value))return alert('업무명과 지시·완료 순서를 확인하세요.');if(await commit(data.map(t=>t===item?{...t,...(t.project!==editProject.value.trim()?{order_project:0,parentOrder_project:0}:{}),...(t.category!==editCategory.value.trim()?{order_category:0,parentOrder_category:0}:{}),name:titleBox.value.trim(),note:noteBox.value.trim(),project:editProject.value.trim(),category:editCategory.value.trim(),start:start.value,person:person.value,priority:priority.value==='추후 진행'?'일반':priority.value,later:priority.value==='추후 진행'?'yes':'',due:due.value,end:t.end?(end.value||'unknown'):''}:t)))edit.close()}
 quick.onsubmit=async e=>{e.preventDefault();if(readOnly||!task.value.trim())return;historyMode=false;query.value='';if(await commit([...data,{name:task.value.trim(),start:now(),person:'',priority:'일반',note:'',shared:'no',project:quickProject.value.trim(),category:quickCategory.value.trim(),later:'',due:'',end:''}])){task.value='';quickProject.value=quickCategory.value='';quickParent.open=false}task.focus()}
 function draw(){
+ const x=window.scrollX,y=window.scrollY
+ try{drawMemo()}finally{if(window.scrollX!==x||window.scrollY!==y)window.scrollTo({left:x,top:y,behavior:'instant'})}
+}
+function drawMemo(){
 const manual=!readOnly&&groupMode.value==='manual'&&!historyMode,mode=manual?orderScope.value:groupMode.value, group=mode==='project'||mode==='category'
 const open=data.filter(t=>!t.end),closed=data.filter(t=>t.end).sort((a,b)=>b.end.localeCompare(a.end)),today=closed.filter(t=>t.end.startsWith(day()))
 orderTools.hidden=!manual
@@ -358,6 +362,6 @@ current.onclick=()=>{historyMode=false;query.value='';draw()};archive.onclick=()
 backup.onclick=()=>{if(readOnly)return;let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));a.download='업무노트-'+day()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
 restore.onclick=()=>{if(!readOnly)file.click()};file.onchange=async()=>{if(readOnly)return;try{let before=rev;let list=JSON.parse(await file.files[0].text());if(!Array.isArray(list)||!list.every(t=>['name','person','start','end','due'].every(k=>typeof t[k]==='string')&&rank.includes(t.priority)&&(t.note===undefined||typeof t.note==='string')&&(t.later===undefined||typeof t.later==='string')&&(t.project===undefined||typeof t.project==='string')&&(t.category===undefined||typeof t.category==='string')))throw Error();file.value='';if(before!==rev||busy)return alert('새로고침 후 다시 시도하세요.');if(data.length)return alert('기존 기록 보호를 위해 빈 계정에서만 가져올 수 있습니다.');if(confirm('클라우드에 백업 '+list.length+'건을 올릴까요?'))commit(list.map(t=>({...t,shared:'no'})))}catch{alert('백업 파일을 확인하세요.')}file.value=''}
 draw();setInterval(()=>{if(!busy&&!memoEditing()&&!arranging())draw()},30000)
-</script><script src="workspace.js?v=public-staff1"></script></html>
+</script><script src="workspace.js?v=scroll-position1"></script></html>
 
 
