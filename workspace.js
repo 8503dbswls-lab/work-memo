@@ -350,7 +350,7 @@ function exportProjects(){csv('프로젝트-'+today()+'.csv',['프로젝트','�
 async function load(){
  if(loading||(!session&&!window.publicStaff))return;
  if(busy){lastError='업무메모 동기화 중입니다. 잠시 후 다시 연결하세요.';render();return}
- loading=true;lock(true);lastError='';render();
+ loading=true;lock(true);lastError='';if(!revision)render();
  try{if(session)await token();let rows=await request((viewing()?staffEndpoint:endpoint)+'?select=rev,payload');
  if(rows.length!==1||rows[0].payload?.version!==1)throw Error('storage');
  db=viewing()?{...blank(),projects:rows[0].payload.projects,events:rows[0].payload.events,changes:rows[0].payload.changes||[]}:rows[0].payload;revision=rows[0].rev;
@@ -387,6 +387,10 @@ for(const [key,label] of tabs){const b=btn(label,()=>navigate(key));b.dataset.pa
 const originalSync=document.getElementById('sync').onclick;
 document.getElementById('sync').onclick=()=>{if(page==='memo')originalSync();else if(!popup)load()};
 function render(){
+ const x=window.scrollX,y=window.scrollY;
+ try{renderWorkspace()}finally{if(window.scrollX!==x||window.scrollY!==y)window.scrollTo({left:x,top:y,behavior:'instant'})}
+}
+function renderWorkspace(){
  if(page==='memo')return;
  panel.replaceChildren();
  if(loading){panel.append(empty('동기화 중…'));return}
