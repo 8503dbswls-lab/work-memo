@@ -362,6 +362,6 @@ current.onclick=()=>{historyMode=false;query.value='';draw()};archive.onclick=()
 backup.onclick=()=>{if(readOnly)return;let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));a.download='업무노트-'+day()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
 restore.onclick=()=>{if(!readOnly)file.click()};file.onchange=async()=>{if(readOnly)return;try{let before=rev;let list=JSON.parse(await file.files[0].text());if(!Array.isArray(list)||!list.every(t=>['name','person','start','end','due'].every(k=>typeof t[k]==='string')&&rank.includes(t.priority)&&(t.note===undefined||typeof t.note==='string')&&(t.later===undefined||typeof t.later==='string')&&(t.project===undefined||typeof t.project==='string')&&(t.category===undefined||typeof t.category==='string')))throw Error();file.value='';if(before!==rev||busy)return alert('새로고침 후 다시 시도하세요.');if(data.length)return alert('기존 기록 보호를 위해 빈 계정에서만 가져올 수 있습니다.');if(confirm('클라우드에 백업 '+list.length+'건을 올릴까요?'))commit(list.map(t=>({...t,shared:'no'})))}catch{alert('백업 파일을 확인하세요.')}file.value=''}
 draw();setInterval(()=>{if(!busy&&!memoEditing()&&!arranging())draw()},30000)
-</script><script src="workspace.js?v=purchase-gauge1"></script></html>
+</script><script src="workspace.js?v=purchase-mesh-damper1"></script></html>
 
 

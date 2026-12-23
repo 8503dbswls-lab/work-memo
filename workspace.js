@@ -42,15 +42,25 @@ const active=p=>!p.cancelled&&p.children.some(c=>!completed(c));
 const uncertainDue=p=>!p.cancelled&&unshipped(p)&&(p.planned||!validDate(p.due));
 const unshipped=p=>!p.cancelled&&p.children.some(c=>!c.dates.ship);
 const fingerprint=p=>JSON.stringify([p.due,p.dueText,p.planned,p.children.map(c=>[c.id,c.product,c.spec,c.qty])]);
-const purchaseCategories=[['glass','유리'],['motor','모터'],['filter','필터'],['control','컨트롤'],['gauge','차압계']];
+const purchaseCategories=[['glass','유리'],['motor','모터'],['filter','필터'],['mesh','펀칭망'],['damper','댐퍼'],['control','컨트롤'],['gauge','차압계']];
+const optionalPurchaseCategories=['gauge','mesh','damper'];
 function categoryCount(p,key){
  const count=p.purchaseCounts?.[key];
- if(key==='gauge'&&count===undefined)return 0;
+ if(optionalPurchaseCategories.includes(key)&&count===undefined)return 0;
  return count??null;
 }
 const knownCount=n=>Number.isSafeInteger(n)&&n>=0;
-const detailedCategories=['glass','motor','filter','gauge'];
-const hasManualPurchaseSpec=key=>key==='glass'||key==='gauge';
+const detailedCategories=['glass','motor','filter','mesh','damper','gauge'];
+const hasManualPurchaseSpec=key=>['glass','gauge','mesh','damper'].includes(key);
+function meshSizes(materials=db.materials){
+ const sizes=new Set(['610 × 610','610 × 742','610 × 762','610 × 1220']);
+ for(const m of materials){
+  if(!String(m.name||'').includes('필터'))continue;
+  const match=String(m.spec||'').match(/(\d{2,5})\s*[×xX*]\s*(\d{2,5})/);
+  if(match)sizes.add(Number(match[1])+' × '+Number(match[2]));
+ }
+ return [...sizes];
+}
 const purchaseDetails=(p,key)=>p.purchaseDetails?.[key]||[];
 const detailLabel=(key,line)=>key==='glass'?(line.spec||'규격 미확인'):[line.supplier,line.spec].filter(Boolean).join(' · ')||'종류 미확인';
 function detailSignature(lines){
@@ -97,7 +107,7 @@ const lastProjectPurchase=p=>(p.purchaseCompletions||[]).at(-1);
 function legacyPurchaseComplete(p){
  const completions=p.purchaseCompletions||[];
  return p.children.every(c=>c.dates.ship||c.dates.purchase)&&
-  completions.every(record=>record.category==='gauge'&&record.legacyBasePurchase===true);
+  completions.every(record=>optionalPurchaseCategories.includes(record.category)&&record.legacyBasePurchase===true);
 }
 function lastCategoryPurchase(p,key){
  return [...(p.purchaseCompletions||[])].reverse().find(r=>r.category===key||!r.category&&r.counts&&Object.hasOwn(r.counts,key));
@@ -111,7 +121,7 @@ function categoryMatches(p,key,record){
 function categoryStatus(p,key){
  const n=categoryCount(p,key);
  if(n===0)return 'none';
- if(key!=='gauge'&&legacyPurchaseComplete(p))return 'legacy';
+ if(!optionalPurchaseCategories.includes(key)&&legacyPurchaseComplete(p))return 'legacy';
  if(!knownCount(n))return 'unknown';
  const record=lastCategoryPurchase(p,key);
  if(categoryMatches(p,key,record))return 'done';
@@ -153,7 +163,7 @@ function recordCategoryPurchase(p,key,at,date){
  const record={id:crypto.randomUUID(),category:key,completedAt:at,counts:{[key]:categoryCount(p,key)},products:purchaseProducts(p)};
  if(detailedCategories.includes(key))record.details=clone(purchaseDetails(p,key));
  // Keep the earlier categories complete when supplementing a legacy order.
- if(key==='gauge'&&legacyPurchaseComplete(p))record.legacyBasePurchase=true;
+ if(optionalPurchaseCategories.includes(key)&&legacyPurchaseComplete(p))record.legacyBasePurchase=true;
  (saved.purchaseCompletions??=[]).push(record);
  return finishPurchaseStages(saved,date);
 }
@@ -565,11 +575,19 @@ function purchaseDetailEditor(parent,p,key,label){
  function addLine(line={}){
   const lineBox=e('div',undefined,'ws-child'),grid=e('div',undefined,'ws-grid');
   lineBox.append(grid);rows.append(lineBox);
-  let supplier,material,spec;
+  let supplier,material,spec,meshMaterial;
   if(key==='glass'){
    spec=input(grid,'맞춤유리 규격',line.spec||'','text',{placeholder:'예: 830 × 1765 × 5T'});
   }else if(key==='gauge'){
    spec=input(grid,'차압계 규격 / 모델',line.spec||'','text',{placeholder:'도면에 적힌 규격 또는 모델'});
+   supplier=input(grid,'구매처 (선택)',line.supplier||'');
+  }else if(key==='mesh'){
+   const sizes=[...new Set([...meshSizes(),...(line.meshSize?[line.meshSize]:[])])];
+   spec=input(grid,'펀칭망 종류 / 규격 (mm)',line.meshSize||'','text',{choices:[{value:'',label:'규격 선택'},...sizes]});
+   meshMaterial=input(grid,'재질 (선택)',line.meshMaterial||'','text',{choices:[{value:'',label:'미지정'},'SUS','STEEL']});
+   supplier=input(grid,'구매처 (선택)',line.supplier||'');
+  }else if(key==='damper'){
+   spec=input(grid,'댐퍼 규격',line.spec||'','text',{placeholder:'예: Ø200, Ø250'});
    supplier=input(grid,'구매처 (선택)',line.supplier||'');
   }else{
    const suppliers=[...new Set(catalog.map(m=>m.supplier))];
@@ -597,7 +615,8 @@ function purchaseDetailEditor(parent,p,key,label){
   const entry={line,quantity,read(){
    const qty=quantity.value===''?null:Number(quantity.value);
    if(key==='glass')return {spec:spec.value.trim(),qty};
-   if(key==='gauge')return {spec:spec.value.trim(),supplier:supplier.value.trim(),qty};
+   if(key==='mesh')return {meshSize:spec.value,meshMaterial:meshMaterial.value,spec:spec.value?[spec.value,meshMaterial.value].filter(Boolean).join(' · '):'',supplier:supplier.value.trim(),qty};
+   if(key==='gauge'||key==='damper')return {spec:spec.value.trim(),supplier:supplier.value.trim(),qty};
    const chosen=catalog.find(x=>x.id===material.value);
    const selected=material.value===line.materialId?line:{};
    return {supplier:key==='filter'?supplier.value:chosen?.supplier||selected.supplier||'',materialId:material.value,spec:chosen?.spec||selected.spec||'',qty};
@@ -625,7 +644,7 @@ function purchaseNeedDialog(existing){
  const detailEditors={};let controlCount;
  if(!viewing()){
   const orderGrid=e('div');
-  d.append(e('h2','제품별 발주 필요수량'),e('p','생산요청서 완료 후 품목별 발주를 진행합니다. 유리는 맞춤품만, 차압계는 도면에 있는 경우에 입력하세요. 필요수량은 제품 대수를 반영한 전체 수량입니다.'),orderGrid);
+  d.append(e('h2','제품별 발주 필요수량'),e('p','생산요청서 완료 후 품목별 발주를 진행합니다. 유리는 맞춤품만 입력하세요. 필요한 펀칭망, 댐퍼, 차압계의 규격과 수량을 입력할 수 있습니다. 필요수량은 제품 대수를 반영한 전체 수량입니다.'),orderGrid);
   for(const [key,label] of purchaseCategories)if(detailedCategories.includes(key))detailEditors[key]=purchaseDetailEditor(orderGrid,p,key,label);
   controlCount=input(orderGrid,'컨트롤 필요수량 (0 = 불필요, 공란 = 미확인)',categoryCount(p,'control')??'','number',{min:0,step:1});
  }
