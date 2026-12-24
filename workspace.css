@@ -129,7 +129,7 @@ body.workspace-wide{max-width:1240px;padding:22px}
   font-size: 1rem;
   font-weight: 750;
 }
-.mfg-product-pick,.mfg-public-name {
+.mfg-product-pick {
   display: block;
   width: 100%;
   max-width: 620px;
@@ -138,6 +138,18 @@ body.workspace-wide{max-width:1240px;padding:22px}
   font-size: 1.05rem;
   font-weight: 650;
 }
+.mfg-department { max-width:620px; min-width:0; padding:0; margin:8px 0 12px; border:0; }
+.mfg-department legend { margin:0 0 5px; padding:0; font-size:1rem; font-weight:750; }
+.mfg-department-options { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; }
+.mfg-department-options .mfg-department-option { position:relative; margin:0; cursor:pointer; }
+.mfg-department-option input[type=radio] { position:absolute; width:1px; height:1px; margin:0; opacity:0; }
+.mfg-department-option span {
+  display:flex; min-height:48px; align-items:center; justify-content:center; padding:6px 3px;
+  border:1px solid #bccdc9; border-radius:8px; background:#fff; color:#24413e; font-size:1rem; font-weight:750;
+}
+.mfg-department-option input:checked + span { background:#14675c; border-color:#14675c; color:#fff; }
+.mfg-department-option input:focus-visible + span { outline:3px solid #176c60; outline-offset:2px; }
+.mfg-department:disabled .mfg-department-option { cursor:wait; opacity:.72; }
 .mfg-card { max-width: 860px; }
 .mfg-card h2 { font-size: 1.35rem; }
 .mfg-card p, .mfg-field-note { font-size: 1rem; }
