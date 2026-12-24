@@ -55,8 +55,10 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
  const installText=x=>label(installation,x);
  const isSteelMesh=value=>['steel','스틸'].includes(clean(value).toLowerCase());
  const electricalText=x=>[label(phase,x.phase),label(voltage,x.voltage),label(frequency,x.frequency)].filter(Boolean).join(' · ');
- const addressText=p=>[p.province,p.city].filter(Boolean).join(' ');
- const placeName=(p,i)=>p.site_name||addressText(p)||('납품 장소 '+(i+1));
+ const isOverseas=p=>p.delivery_scope==='overseas';
+ const addressText=p=>isOverseas(p)?'':[p.province,p.city].filter(Boolean).join(' ');
+ const placeDescription=p=>clean(p.site_name)||addressText(p)||(isOverseas(p)?'해외·수출':'');
+ const placeName=(p,i)=>placeDescription(p)||('납품 장소 '+(i+1));
  const itemName=i=>i.name||label(kinds,i.kind)||'품목 미입력';
  const canCall=async(path,body)=>{await token();return request(path,body);};
  const readQuote=id=>canCall(quotePath+'?select=*,'+orderRelation+'&id=eq.'+encodeURIComponent(id));
@@ -476,7 +478,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
 
  function placeFields(parent,place,index,remove,quoteId,stagedPhotos,powerByPlace){
   const regionPairs=Object.keys(regions).map(value=>[value,value]);
-  const card=e('section',undefined,'qt-place'),grid=e('div',undefined,'ws-grid'),cityBox=e('div');
+  const card=e('section',undefined,'qt-place'),addressGrid=e('div',undefined,'ws-grid'),contactGrid=e('div',undefined,'ws-grid'),cityBox=e('div');
   const heading=append(e('div',undefined,'qt-heading'),e('h3','납품 장소 '+(index+1)));
   if(remove)heading.append(btn('장소 제거',remove,'qt-plain'));
   card.append(heading);
@@ -487,34 +489,36 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
    ratings.set(place.delivery_scope||'domestic',{voltage:place.voltage||'',frequency:place.frequency||''});
    place.delivery_scope=scope;
    Object.assign(place,ratings.get(scope)||defaultRatings[scope]);
-   updateElectrical();
+   updatePlaceFields();
    conditions.open=true;
   }});
   const site=textField(card,'현장명',place,'site_name');
-  const address=disclosure('주소·현장 연락처·비고',Boolean(place.province||place.contact_name||place.contact_phone||place.note));
-  address.append(grid);
+  const address=disclosure('주소·현장 연락처·비고',Boolean(addressText(place)||place.contact_name||place.contact_phone||place.note));
+  address.append(addressGrid,contactGrid);
   card.append(address);
   function cityField(){
    cityBox.replaceChildren();
    const part=selectField(cityBox,'시·군·구',place,'city',(regions[place.province]||[]).map(v=>[v,v]),'선택');
    part.disabled=!place.province||!(regions[place.province]||[]).length;
   }
-  selectField(grid,'주소 · 시·도',place,'province',regionPairs,'선택',()=>{place.city='';cityField();});
-  grid.append(cityBox);cityField();
-  textField(grid,'현장 담당자',place,'contact_name');
-  textField(grid,'현장 연락처',place,'contact_phone',{type:'tel'});
+  selectField(addressGrid,'주소 · 시·도',place,'province',regionPairs,'선택',()=>{place.city='';cityField();});
+  addressGrid.append(cityBox);cityField();
+  textField(contactGrid,'현장 담당자',place,'contact_name');
+  textField(contactGrid,'현장 연락처',place,'contact_phone',{type:'tel'});
   textField(address,'장소 비고',place,'note',{type:'textarea',placeholder:'선택지에 없는 전기사양·현장 조건',maxlength:3000});
   duePicker(card,place);
-  const conditions=disclosure('납품 장소의 전기사양',Boolean(place.phase||place.voltage||place.frequency||place.delivery_scope==='overseas'));
+  const conditions=disclosure('납품 장소의 전기사양',Boolean(place.phase||place.voltage||place.frequency||isOverseas(place)));
   const electrical=e('div');
-  function updateElectrical(){
-   const overseas=place.delivery_scope==='overseas';
-   site.placeholder=overseas?'해외 납품처 또는 현장명을 입력':'현장명 또는 주소를 입력';
+  function updatePlaceFields(){
+   const overseas=isOverseas(place);
+   site.placeholder=overseas?'해외 납품처 또는 현장명 (선택)':'현장명 또는 주소를 입력';
+   addressGrid.hidden=overseas;
+   address.firstElementChild.textContent=overseas?'현장 연락처·비고':'주소·현장 연락처·비고';
    electrical.replaceChildren();
    electricalFields(electrical,place,{blankRatings:overseas});
   }
   conditions.append(electrical);
-  updateElectrical();
+  updatePlaceFields();
   card.append(conditions);
   const items=e('div',undefined,'qt-items');
   function drawItems(){
@@ -562,7 +566,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
    panel.id=id;panel.dataset.locationId=place.id;panel.setAttribute('role','tabpanel');
    panel.setAttribute('aria-labelledby',button.id);
    function caption(){
-    const site=clean(place.site_name)||addressText(place);
+    const site=placeDescription(place);
     const title='장소 '+(index+1)+(site?' · '+site:'');
     button.textContent=title;button.title=title;
    }
@@ -590,7 +594,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
    if(draft.frozen.has(p.id))continue;
    const error=message=>({message:'납품 장소 '+(pi+1)+' · '+message,locationId:p.id});
    const completeAddress=p.province&&(p.city||cityOnly.has(p.province));
-   if(!completeAddress&&!clean(p.site_name))return error('시·군·구 또는 현장명을 입력해 주세요.');
+   if(!isOverseas(p)&&!completeAddress&&!clean(p.site_name))return error('시·군·구 또는 현장명을 입력해 주세요.');
    if(p.due&&!validDate(p.due))return error('납기일을 확인해 주세요.');
    if(!p.due&&p.due_window&&!dueWindowText(p.due_window))return error('납기 월과 시기를 확인해 주세요.');
    for(const [ii,i] of p.items.entries()){
