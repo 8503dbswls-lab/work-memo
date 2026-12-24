@@ -724,10 +724,11 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
    }
   }
   if(!dialogActive(d))return;
+  const confirm=action==='confirm';
   const orders=new Map((quote.orders||[]).map(order=>[order.location_id,order]));
   const targets=quote.payload.locations.map((place,index)=>({place,index,order:orders.get(place.id)})).filter(({place,order})=>{
    const state=order?.status||'pending';
-   return (!locationId||place.id===locationId)&&(filter==='all'||filter===state)&&availableDecisions[state].includes(action);
+   return (confirm||!locationId||place.id===locationId)&&(filter==='all'||filter===state)&&availableDecisions[state].includes(action);
   });
   if(!targets.length){
    content.replaceChildren(status('이 상태로 변경할 수 있는 납품 장소가 없습니다.'),btn(closeLabel,goBack));
@@ -735,54 +736,85 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
   }
 
   const draft={location:targets.length===1?targets[0].place.id:'',note:''};
+  const initiallySelected=targets.find(({place})=>place.id===locationId)?.place.id||draft.location;
+  const selected=new Set(initiallySelected?[initiallySelected]:[]);
   const quoteLabel=()=>e('p',quote.quote_number+' · '+quote.company_name,'qt-decision-context');
   const locationLabel=(place,index)=>'장소 '+(index+1)+' · '+placeName(place,index);
   function enter(){
    heading.textContent=decisionLabels[action];
    content.replaceChildren(quoteLabel());
    if(targets.length===1)content.append(e('p',locationLabel(targets[0].place,targets[0].index)));
-   else quickChoice(content,'납품 장소',draft,'location',
+   else if(confirm){
+    const group=append(e('fieldset',undefined,'qt-choice-group'),e('legend','납품 장소'));
+    const row=e('div',undefined,'qt-choice-row');
+    for(const {place,index} of targets){
+     row.append(choiceTile('checkbox',place.id,locationLabel(place,index),selected.has(place.id),control=>{
+      if(control.checked)selected.add(place.id);else selected.delete(place.id);
+     }));
+    }
+    content.append(append(group,e('p','발주를 확정할 장소를 모두 선택해 주세요.'),row));
+   }else quickChoice(content,'납품 장소',draft,'location',
     targets.map(({place,index})=>[place.id,locationLabel(place,index)]),{empty:null});
    textField(content,'메모 (선택)',draft,'note',{type:'textarea',maxlength:500});
    const message=status();
-   const next=btn(action==='confirm'?'발주 요약 보기':'반영 내용 확인',()=>{
-    const target=targets.find(({place})=>place.id===draft.location);
-    if(!target){message.textContent='처리할 납품 장소를 선택해 주세요.';return;}
-    review(target,clean(draft.note));
+   const next=btn(confirm?'발주 요약 보기':'반영 내용 확인',()=>{
+    const selection=targets.filter(({place})=>confirm?selected.has(place.id):place.id===draft.location);
+    if(!selection.length){message.textContent='처리할 납품 장소를 선택해 주세요.';return;}
+    review(selection,clean(draft.note));
    },'primary');
    content.append(append(e('div',undefined,'qt-actions ws-actions'),next,btn(closeLabel,goBack)),message);
    d.scrollTop=0;
   }
-  function review({place,index,order},note){
-   const confirm=action==='confirm',message=status(),requestId=crypto.randomUUID();
+  function showConfirmed(selection,locations){
+   const numbers=new Map(locations.map(row=>[row.location_id,row.project_no]));
+   if(selection.some(({place})=>!numbers.get(place.id)))throw Error('Missing confirmed project number');
+   heading.textContent='발주 확정 완료';
+   content.replaceChildren(quoteLabel(),e('p',selection.length+'곳의 발주를 확정했습니다.'));
+   for(const {place,index} of selection){
+    content.append(append(e('section',undefined,'qt-review-summary'),e('h2',locationLabel(place,index)),
+     e('p','프로젝트번호 '+numbers.get(place.id)),btn('생산요청서 초안 보기',()=>draftDocument(id,place.id))));
+   }
+   const actions=append(e('div',undefined,'qt-actions ws-actions'),btn(closeLabel,goBack));
+   if(!locationId)actions.prepend(btn('견적요청서 보기',()=>quoteDocument(id,selection[0].place.id)));
+   content.append(actions);
+   d.scrollTop=0;
+   heading.focus({preventScroll:true});
+  }
+  function review(selection,note){
+   const {place,index,order}=selection[0],message=status();
+   const multiple=selection.length>1;
+   const commonFields={p_quote_id:id,p_quote_rev:quote.rev,p_note:note};
+   const requestBody=multiple?{...commonFields,p_targets:selection.map(({place,order})=>({
+    location_id:place.id,order_rev:order?.rev||null,event_id:crypto.randomUUID()
+   }))}:{...commonFields,p_event_id:crypto.randomUUID(),p_location_id:place.id,p_order_rev:order?.rev||null,p_action:action};
    heading.textContent=action==='reopen'?'검토로 되돌리기 확인':decisionLabels[action]+' 검토';
    content.replaceChildren(quoteLabel());
    if(confirm){
-    content.append(e('p','발주 확정 전에 아래 내용을 확인해 주세요.'),confirmationSummary(place,index),
-     e('p','확정하면 이 납품 장소의 프로젝트 번호와 생산요청서 초안이 생성됩니다.'));
+    content.append(e('p','발주 확정 전에 아래 내용을 확인해 주세요.'),
+     ...selection.map(({place,index})=>confirmationSummary(place,index)),
+     e('p',multiple?'확정하면 선택한 '+selection.length+'곳에 프로젝트 번호와 생산요청서 초안이 각각 생성됩니다.':
+      '확정하면 이 납품 장소의 프로젝트 번호와 생산요청서 초안이 생성됩니다.'));
    }else{
     const explanation={hold:'이 납품 장소를 보류로 반영합니다.',discard:'이 납품 장소를 폐기 이력에 보관합니다.',
      reopen:'이 납품 장소를 다시 검토 중으로 돌립니다.'};
     content.append(e('p',locationLabel(place,index)),e('p',explanation[action]));
    }
-   if(note)content.append(append(e('div',undefined,'qt-decision-note'),e('strong','메모'),e('p',note,'qt-preline')));
+   if(note)content.append(append(e('div',undefined,'qt-decision-note'),e('strong',multiple?'공통 메모':'메모'),e('p',note,'qt-preline')));
    const previous=btn('이전',enter);
    const refresh=btn('최신 견적요청서 보기',()=>quoteDocument(id,place.id));
    refresh.hidden=true;
    let stale=false;
-   const finalLabel=confirm?'확인하고 발주 확정':action==='reopen'?'검토 중으로 되돌리기':decisionLabels[action]+' 반영';
+   const finalLabel=multiple?selection.length+'곳 발주 확정':confirm?'확인하고 발주 확정':action==='reopen'?'검토 중으로 되돌리기':decisionLabels[action]+' 반영';
    const save=btn(finalLabel,async()=>{
     if(saving||stale)return;
     saving=save.disabled=previous.disabled=true;
     message.textContent='저장하는 중…';
     try{
-     const result=await canCall(rpc+'workmemo_decide_quote_location',{
-      p_event_id:requestId,p_quote_id:id,p_location_id:place.id,p_quote_rev:quote.rev,
-      p_order_rev:order?.rev||null,p_action:action,p_note:note
-     });
+     const result=await canCall(rpc+(multiple?'workmemo_confirm_quote_locations':'workmemo_decide_quote_location'),requestBody);
      if(result.result==='saved'){
       if(dialogActive(d)){
-       if(confirm)await draftDocument(id,place.id);
+       if(multiple)showConfirmed(selection,result.locations);
+       else if(confirm)await draftDocument(id,place.id);
        else await goBack();
       }
       await readList();
