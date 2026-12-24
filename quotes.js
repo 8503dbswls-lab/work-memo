@@ -1,12 +1,15 @@
 /* Office and representative estimate workflow. */
 window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
  'use strict';
- const {panel, e, append, btn, section, input, dialog, table, request, token, today, validDate, changedAtText, role}=ui;
+ const {panel, e, append, btn, section, input, dialog, table, request, storageRequest, token, today, validDate, changedAtText, role}=ui;
  const companyPath='/rest/v1/workmemo_quote_companies';
  const quotePath='/rest/v1/workmemo_quotes';
  const requestPath='/rest/v1/workmemo_quote_requests';
  const orderPath='/rest/v1/workmemo_quote_location_orders';
  const orderEventPath='/rest/v1/workmemo_quote_order_events';
+ const photoBucket='workmemo-quote-photos';
+ const photoLimit=50_000_000;
+ const photoTypes={'image/jpeg':'jpg','image/png':'png','image/webp':'webp','image/avif':'avif','image/heic':'heic','image/heif':'heif'};
  const orderRelation='orders:workmemo_quote_location_orders(location_id,status,project_no,rev)';
  const rpc='/rest/v1/rpc/';
  const office=()=>['owner','office'].includes(role());
@@ -52,6 +55,115 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
  const dialogActive=node=>node.isConnected&&node.open;
  const orderBadge=(state,suffix='')=>e('span',label(orderStatuses,state)+suffix,'qt-order-badge qt-order-'+state);
  let pageRoot=null, pageVersion=0, list=[], pageSize=40, listFilter='all';
+
+ const photosOf=item=>Array.isArray(item.reference_photos)?item.reference_photos:[];
+ const photoPaths=payload=>(payload?.locations||[]).flatMap(place=>place.items.flatMap(item=>photosOf(item).map(photo=>photo.path)));
+ const photoObject=path=>photoBucket+'/'+path.split('/').map(encodeURIComponent).join('/');
+
+ async function uploadPhoto(path,file){
+  const response=await storageRequest(photoObject(path),{method:'POST',body:file});
+  if(response.ok)return;
+  const problem=await response.json().catch(()=>({}));
+  if(response.status===409||problem.error==='Duplicate'||problem.code==='ResourceAlreadyExists')return;
+  throw Error('Photo upload failed');
+ }
+
+ async function discardUnusedPhotos(paths){
+  if(paths.length)await storageRequest(photoBucket,{method:'DELETE',body:{prefixes:paths}}).catch(()=>{});
+ }
+
+ function photoDownload(file,name){
+  const url=URL.createObjectURL(file),link=e('a');
+  link.href=url;
+  link.download=name;
+  link.click();
+  setTimeout(()=>URL.revokeObjectURL(url),5000);
+ }
+
+ function photoView(photo,file,remove){
+  const details=append(e('details',undefined,'qt-reference-photo'),e('summary',photo.name));
+  const view=e('div',undefined,'qt-photo-view');
+  let opened=false,fetching=false;
+  details.append(view);
+  if(remove)view.append(btn('사진 제외',remove,'qt-plain'));
+  const media=e('div',undefined,'qt-photo-media');
+  view.prepend(media);
+  details.addEventListener('toggle',async()=>{
+   if(!details.open||opened||fetching)return;
+   fetching=true;
+   media.replaceChildren(status('사진을 불러오는 중…'));
+   try{
+    if(!file){
+     const response=await storageRequest('authenticated/'+photoObject(photo.path));
+     if(!response.ok)throw Error('Photo read failed');
+     file=await response.blob();
+    }
+    if(!details.isConnected)return;
+    const image=e('img',undefined,'qt-photo-image'),url=URL.createObjectURL(file);
+    const timeout=setTimeout(()=>URL.revokeObjectURL(url),60000);
+    const release=()=>{clearTimeout(timeout);URL.revokeObjectURL(url);};
+    image.alt=photo.name;
+    image.decoding='async';
+    image.onload=release;
+    image.onerror=()=>{
+     release();
+     image.replaceWith(e('p','이 기기에서는 미리보기를 열 수 없어요. 원본을 내려받아 확인해 주세요.'));
+    };
+    media.replaceChildren(image,btn('원본 다운로드',()=>photoDownload(file,photo.name)));
+    image.src=url;
+    opened=true;
+   }catch{media.replaceChildren(status('사진을 불러오지 못했어요. 사진을 닫았다가 다시 열어 주세요.'));}
+   finally{fetching=false;}
+  });
+  return details;
+ }
+
+ function photoList(item){
+  const photos=photosOf(item);
+  if(!photos.length)return null;
+  return append(e('div',undefined,'qt-photo-list'),...photos.map(photo=>photoView(photo)));
+ }
+
+ function photoEditor(quoteId,placeId,item,staged){
+  const section=append(e('section',undefined,'qt-photo-section'),e('strong','도면 참고 사진'));
+  const previews=e('div',undefined,'qt-photo-list'),message=status(),actions=e('div',undefined,'qt-photo-actions');
+  function redraw(){
+   previews.replaceChildren(...photosOf(item).map(photo=>photoView(photo,staged.get(photo.path)?.file,()=>{
+    item.reference_photos=photosOf(item).filter(entry=>entry.path!==photo.path);
+    redraw();
+   })));
+  }
+  function picker(name,camera=false){
+   const field=e('input');
+   field.type='file';field.accept='image/*';field.multiple=!camera;field.hidden=true;
+   field.setAttribute('aria-label',camera?'도면 참고 사진 촬영':'도면 참고 사진 선택');
+   if(camera)field.setAttribute('capture','environment');
+   field.onchange=()=>{
+    const errors=[];
+    for(const file of field.files){
+     const sourceExt=file.name.split('.').at(-1).toLowerCase().replace(/^jpeg$/,'jpg');
+     const type=Object.hasOwn(photoTypes,file.type)?file.type:
+      (!file.type||file.type==='application/octet-stream')?Object.keys(photoTypes).find(key=>photoTypes[key]===sourceExt):'';
+     if(!type){errors.push('JPG, PNG, WebP, AVIF, HEIC 또는 HEIF 사진을 선택해 주세요.');continue;}
+     if(file.size===0||file.size>photoLimit){errors.push('사진 한 장은 50MB까지 첨부할 수 있어요.');continue;}
+     const path=[quoteId,placeId,item.id,crypto.randomUUID()+'.'+photoTypes[type]].join('/');
+     const cleanName=clean(file.name.replace(/[\x00-\x1f\x7f]/g,''));
+     const name=Array.from(cleanName).slice(0,180).join('')||'도면 참고 사진.'+photoTypes[type];
+     staged.set(path,{file:file.slice(0,file.size,type),uploaded:false});
+     item.reference_photos=[...photosOf(item),{path,name}];
+    }
+    message.textContent=[...new Set(errors)].join(' ');
+    field.value='';
+    redraw();
+   };
+   actions.append(btn(name,()=>field.click(),camera?'qt-photo-camera':''),field);
+  }
+  picker('사진 선택');
+  picker('사진 찍기',true);
+  section.append(actions,message,previews);
+  redraw();
+  return section;
+ }
 
  function quoteQuery(){
   const query=quotePath+'?select=id,quote_number,company_name,location_count,entry_source,received_at,workmemo_quote_summary,'+orderRelation;
@@ -294,7 +406,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
   updateSummary();
  }
 
- function itemFields(parent,item,remove){
+ function itemFields(parent,item,remove,photos){
   const card=e('section',undefined,'qt-item'),main=e('div',undefined,'qt-quick-stack');
   const special=e('div',undefined,'qt-quick-stack'),painting=e('div'),measurements=e('div');
   const extra=disclosure('품목명·치수·비고',Boolean(item.name||item.note||
@@ -350,11 +462,11 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
 
   const separate=disclosure('이 품목의 전원 조건 별도 지정',Boolean(item.override.phase||item.override.voltage||item.override.frequency));
   electricalFields(separate,item.override,'장소 조건대로');
-  card.append(extra,separate);
+  card.append(photos,extra,separate);
   parent.append(card);
  }
 
- function placeFields(parent,place,index,remove){
+ function placeFields(parent,place,index,remove,quoteId,stagedPhotos){
   const regionPairs=Object.keys(regions).map(value=>[value,value]);
   const card=e('section',undefined,'qt-place'),grid=e('div',undefined,'ws-grid'),cityBox=e('div');
   const heading=append(e('div',undefined,'qt-heading'),e('h3','납품 장소 '+(index+1)));
@@ -383,7 +495,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
    items.replaceChildren();
    for(const item of place.items)itemFields(items,item,()=>{
     if(place.items.length>1){place.items=place.items.filter(x=>x!==item);drawItems();}
-   });
+   },photoEditor(quoteId,place.id,item,stagedPhotos));
    if(place.items.length===1){
     const removeOnly=items.querySelector('.qt-item .qt-plain');
     if(removeOnly)removeOnly.hidden=true;
@@ -512,6 +624,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
    company_id:existing?.company_id||'',company_name:existing?.company_name||'',
    received:initialReceipt,locations:existing?structuredClone(existing.payload.locations):[freshPlace()],frozen
   };
+  const stagedPhotos=new Map();
   for(const place of draft.locations){
    if(frozen.has(place.id))continue;
    for(const item of place.items){
@@ -560,7 +673,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
      activeLocation=draft.locations[Math.min(i,draft.locations.length-1)].id;
      drawPlaces(true);
     }:null;
-    placeFields(panel,place,i,remove);
+    placeFields(panel,place,i,remove,draft.id,stagedPhotos);
    },{
     initial:activeLocation,focus,onSelect:id=>{activeLocation=id;},
     add:()=>{
@@ -572,6 +685,16 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
    });
   }
   drawPlaces();
+  let saving=false,quoteSaveAttempted=false;
+  const uploadedPaths=()=>[...stagedPhotos.entries()].filter(([,photo])=>photo.uploaded).map(([path])=>path);
+  function discardStaged(){if(!quoteSaveAttempted)void discardUnusedPhotos(uploadedPaths());}
+  d.addEventListener('cancel',event=>{if(saving)event.preventDefault();});
+  d.addEventListener('close',discardStaged,{once:true});
+  const cancel=btn('취소',()=>{
+   if(saving)return;
+   if(existing){discardStaged();return quoteDocument(existing.id,activeLocation);}
+   d.close();
+  });
   const save=btn('저장하고 견적요청서 보기',async()=>{
    if(save.disabled)return;
    const invalidOccupant=d.querySelector('.qt-occupant-entry:invalid');
@@ -587,15 +710,28 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
     message.textContent=invalid.message;
     return;
    }
-   save.disabled=true;
-   message.textContent='견적요청서를 저장하는 중…';
+   const payload=payloadOf(draft),retainedPaths=new Set(photoPaths(payload));
+   const uploads=[...retainedPaths].filter(path=>stagedPhotos.has(path)&&!stagedPhotos.get(path).uploaded);
+   saving=save.disabled=cancel.disabled=common.inert=placeList.inert=true;
    try{
+    try{
+     for(const [index,path] of uploads.entries()){
+      const photo=stagedPhotos.get(path);
+      message.textContent='도면 참고 사진을 올리는 중… ('+(index+1)+'/'+uploads.length+')';
+      await uploadPhoto(path,photo.file);
+      photo.uploaded=true;
+     }
+    }catch{message.textContent='도면 참고 사진을 저장하지 못했어요. 사진과 연결 상태를 확인한 뒤 다시 저장해 주세요.';return;}
+    message.textContent='견적요청서를 저장하는 중…';
+    quoteSaveAttempted=true;
     const result=await canCall(rpc+'workmemo_save_quote',{
      p_id:draft.id,p_rev:draft.rev,p_company_id:draft.company_id||null,
      p_company_name:draft.company_name,p_received_at:draft.received===initialReceipt?receiptTime:draft.received+':00+09:00',
-     p_proxy_name:draft.proxy_name,p_data:payloadOf(draft)
+     p_proxy_name:draft.proxy_name,p_data:payload
     });
     if(result.result==='saved'){
+     const usedOrUploaded=new Set([...photoPaths(existing?.payload),...uploadedPaths()]);
+     void discardUnusedPhotos([...usedOrUploaded].filter(path=>!retainedPaths.has(path)));
      if(dialogActive(d))await quoteDocument(result.id,activeLocation);
      if(pageRoot?.isConnected)await readList();
     }else{
@@ -603,12 +739,12 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
       '업체, 접수 일시, 납품 장소와 품목을 확인해 주세요.';
     }
    }catch{message.textContent='저장을 확인하지 못했습니다. 같은 화면에서 다시 눌러 확인해 주세요.';}
-   finally{save.disabled=false;}
+   finally{saving=save.disabled=cancel.disabled=common.inert=placeList.inert=false;}
   },'primary');
   message.textContent='';
   d.append(common,placeList,
    append(e('div',undefined,'qt-save-bar'),
-    append(e('div',undefined,'ws-actions'),save,btn('취소',()=>existing?quoteDocument(existing.id,activeLocation):d.close())),
+    append(e('div',undefined,'ws-actions'),save,cancel),
     message));
  }
 
@@ -656,6 +792,11 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
    installText(i.override?.install||p.install)||'미확인',electricalText(i.override||{})||'장소 조건',
    i.qty??'미확인'
   ]),'qt-document-table'));
+  const references=p.items.flatMap((item,itemIndex)=>{
+   const photos=photoList(item);
+   return photos?[append(e('div',undefined,'qt-photo-document-item'),e('strong','품목 '+(itemIndex+1)+' · '+itemName(item)),photos)]:[];
+  });
+  if(references.length)card.append(append(e('section',undefined,'qt-photo-section'),e('h4','도면 참고 사진'),...references));
   doc.append(card);
   return card;
  }
@@ -698,6 +839,8 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
     e('span',item.qty==null?'수량 미확인':item.qty+'개')),e('p',conditions.join(' · ')));
    const specs=specifications(item);
    if(specs)line.append(e('p',specs,'qt-preline'));
+   const photos=photoList(item);
+   if(photos)line.append(append(e('div',undefined,'qt-photo-section'),e('strong','도면 참고 사진'),photos));
    items.append(line);
   }
   summary.append(facts,items);
