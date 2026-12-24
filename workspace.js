@@ -8,6 +8,7 @@ const publicProcess=()=>window.publicStaff===true;
 const factoryMode=()=>publicProcess()||companyRole()==='field';
 const processAccess=()=>publicProcess()||['owner','office','field'].includes(companyRole());
 const officeProcessAccess=()=>['owner','office'].includes(companyRole());
+const quoteAccess=()=>['owner','office','representative'].includes(companyRole());
 window.openSharedView=async()=>{
  window.sharedReader=true;
  nav.querySelector('[data-page="purchase"]')?.remove();
@@ -602,7 +603,8 @@ function companyAccountDialog(){
  if(companyRole()!=='owner')return;
  const d=dialog('회사 계정 권한'),g=e('div',undefined,'ws-grid'),members=e('div'),message=e('p');
  const email=input(g,'등록된 로그인 이메일','','email'),name=input(g,'직원 이름');
- const role=input(g,'권한','field','text',{choices:[{value:'field',label:'현장 · 제조공정 입력'},{value:'office',label:'사무실 · 전체 업무 관리'}]});
+ const role=input(g,'권한','field','text',{choices:[{value:'field',label:'현장 · 제조공정 입력'},{value:'office',label:'사무실 · 전체 업무 관리'},{value:'representative',label:'대표님 · 견적 체크'}]});
+ const roleLabels={field:'현장',office:'사무실',representative:'대표님'};
  name.maxLength=70;
  message.setAttribute('role','status');
  let pendingChange=false;
@@ -611,9 +613,9 @@ function companyAccountDialog(){
    await token();
    const rows=await request('/rest/v1/workmemo_company_roles?select=member_id,email,display_name,company_role&enabled=eq.true&order=display_name.asc');
    members.replaceChildren(rows.length?table(['이름','이메일','권한',''],rows.map(x=>[
-    x.display_name,x.email,x.company_role==='office'?'사무실':'현장',
+     x.display_name,x.email,roleLabels[x.company_role]||x.company_role,
     btn('권한 해제',()=>{if(confirm(x.display_name+' 계정의 회사 권한을 해제할까요?'))setMember(x.email,'','disable');},'ws-link-button')
-   ])):empty('별도로 승인한 사무실·현장 계정이 없습니다.'));
+   ])):empty('별도로 승인한 회사 계정이 없습니다.'));
   }catch{members.replaceChildren(empty('계정 목록을 불러오지 못했습니다.'));}
  }
  async function setMember(address,person,kind){
@@ -686,21 +688,40 @@ window.addEventListener('afterprint',()=>{if(printPending){printPending=false;re
 const tabs=[['dashboard','현황판'],['projects','프로젝트'],['calendar','일정'],['purchase','재고·발주'],['field','현장전달용']];
 function navigate(next){
  if(loading||next==='factory'&&!factoryMode()
+     ||next==='quotes'&&!quoteAccess()
+     ||companyRole()==='representative'&&next!=='quotes'
     ||viewing()&&!['dashboard','projects','calendar','field','factory'].includes(next))return;
  page=next;
  document.body.classList.add('workspace-wide');
  for(const button of nav.children)button.classList.toggle('active',button.dataset.page===page);
+  if(next==='quotes'){render();return;}
  if(!revision)return load();
  render();
   if(next==='factory')return load();
 }
-window.openOfficeView=()=>navigate('dashboard');
+function addQuoteTab(){
+ if(!quoteAccess()||nav.querySelector('[data-page="quotes"]'))return;
+ const button=btn(companyRole()==='representative'?'견적 체크':'견적요청서',()=>navigate('quotes'));
+ button.dataset.page='quotes';
+ nav.append(button);
+}
+window.openOfficeView=()=>{addQuoteTab();return navigate('dashboard');};
+window.openQuoteView=()=>{
+ if(companyRole()!=='representative')return;
+ nav.replaceChildren();
+ addQuoteTab();
+ return navigate('quotes');
+};
 for(const [key,label] of tabs){
  const button=btn(label,()=>navigate(key));
  button.dataset.page=key;
  nav.append(button);
 }
-document.getElementById('sync').onclick=()=>{if(!popup)load()};
+document.getElementById('sync').onclick=()=>{
+ if(popup)return;
+ if(page==='quotes')return quoteWorkflow?.refresh();
+ return load();
+};
 function render(){
  const x=window.scrollX,y=window.scrollY;
  const projectMode=history?'history':'active';
@@ -716,6 +737,11 @@ function render(){
 function renderWorkspace(){
  panel.replaceChildren();
  delete panel.dataset.projectMode;
+ if(page==='quotes'){
+  if(quoteWorkflow&&quoteAccess())quoteWorkflow.show();
+  else panel.append(empty('견적 체크 화면을 불러오지 못했습니다. 새로고침해 주세요.'));
+  return;
+ }
  if(loading){panel.append(empty('동기화 중…'));return}
  if(!revision){panel.append(empty(lastError||'저장소 연결이 필요합니다.'),btn('다시 연결',load,'primary'));return}
  if(page==='dashboard')dashboard();
@@ -841,11 +867,18 @@ function projectPage(){
  if(!db.projects.some(p=>p.cancelled?history:p.children.some(c=>completed(c)===history)))panel.append(empty(history?'완료·취소 이력이 없습니다.':'진행 프로젝트가 없습니다.'));
 }
 function dialog(title){
- popup?.remove();popup=e('dialog',undefined,'ws-dialog');document.body.append(popup);popup.append(e('h1',title));popup.addEventListener('close',()=>{popup?.remove();popup=null},{once:true});popup.showModal();return popup;
+ popup?.remove();
+ const current=e('dialog',undefined,'ws-dialog');
+ popup=current;document.body.append(current);current.append(e('h1',title));
+ current.addEventListener('close',()=>{current.remove();if(popup===current)popup=null;},{once:true});
+ current.showModal();return current;
 }
 function input(parent,label,value='',type='text',opts={}){
  const l=e('label',label),x=e(opts.choices?'select':type==='textarea'?'textarea':'input');
- if(opts.choices){for(const v of opts.choices){const op=e('option',typeof v==='string'?v:v.label);op.value=typeof v==='string'?v:v.value;x.append(op)}}else if(type!=='textarea')x.type=type;
+ if(opts.choices){
+  x.setAttribute('aria-label',label);
+  for(const v of opts.choices){const op=e('option',typeof v==='string'?v:v.label);op.value=typeof v==='string'?v:v.value;x.append(op)}
+ }else if(type!=='textarea')x.type=type;
  x.value=value??'';if(opts.required)x.required=true;if(opts.min!==undefined)x.min=opts.min;if(opts.step)x.step=opts.step;if(opts.placeholder)x.placeholder=opts.placeholder;
  if(type==='checkbox'){x.checked=Boolean(value);l.className='ws-check';l.prepend(x)}else l.append(x);
  parent.append(l);return x
@@ -1380,6 +1413,9 @@ function reviewDialog(){
   return saveDB(next)
  },'검토 기록 저장')
 }
+const quoteWorkflow=window.createQuoteWorkflow?.({
+ panel,e,append,btn,section,input,dialog,table,request,token,today,validDate,changedAtText,role:companyRole
+});
 setInterval(()=>{if(viewing()&&!document.hidden&&!popup&&!busy&&!loading)load()},60000);
 setInterval(async()=>{
  if(!processAccess()||(!session&&!publicProcess())||document.hidden||popup||busy||loading||processSaving
@@ -1387,6 +1423,6 @@ setInterval(async()=>{
     ||!['factory','projects','dashboard'].includes(page))return;
  if(await readProcessState())render();
 },15000);
-setInterval(()=>{if(!['field','projects','dashboard','factory'].includes(page)&&!popup&&!loading&&revision)render()},60000);
+setInterval(()=>{if(!['field','projects','dashboard','factory','quotes'].includes(page)&&!popup&&!loading&&revision)render()},60000);
 window.addEventListener('beforeunload',ev=>{if(loading){ev.preventDefault();ev.returnValue=''}});
 })();

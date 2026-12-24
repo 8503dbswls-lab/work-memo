@@ -1,0 +1,510 @@
+/* Office and representative estimate workflow. */
+window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
+ 'use strict';
+ const {panel, e, append, btn, section, input, dialog, table, request, token, today, validDate, changedAtText, role}=ui;
+ const companyPath='/rest/v1/workmemo_quote_companies';
+ const quotePath='/rest/v1/workmemo_quotes';
+ const requestPath='/rest/v1/workmemo_quote_requests';
+ const rpc='/rest/v1/rpc/';
+ const office=()=>['owner','office'].includes(role());
+ const representative=()=>role()==='representative';
+ const allowed=()=>office()||representative();
+ const regions=window.workmemoQuoteRegions||{};
+ const cityOnly=new Set(['서울특별시','부산광역시','대구광역시','인천광역시','대전광역시','울산광역시','세종특별자치시']);
+ const kinds=[['air_shower','에어샤워기'],['hepa_box','해파박스'],['pass_box','패스박스'],['other','기타']];
+ const phase=[['single','단상'],['three','삼상']];
+ const voltage=[['220','220V'],['380','380V']];
+ const frequency=[['50','50Hz'],['60','60Hz']];
+ const installation=[['finished','완제품 설치'],['assembly','현장 조립·설치'],['transport','이송만 (설치 없음)']];
+ const material=[['sus304','SUS304'],['steel','스틸'],['other','기타']];
+ const paint=[['ivory','아이보리'],['custom','지정 색상'],['none','도장 없음']];
+ const doorOperation=[['manual','수동'],['auto','자동']];
+ const doorStyle=[['swing','여닫이'],['slide','슬라이드']];
+ const doorDirection=Array.from({length:10},(_,i)=>[String(i+1),(i+1)+'번']);
+ const dimensions=[['outer','외측 치수'],['inner','내측 치수']];
+ const label=(entries,value)=>entries.find(([key])=>key===value)?.[1]||'';
+ const clean=value=>String(value??'').trim();
+ const pair=(value,label)=>({value,label});
+ const options=(pairs,blank)=>[pair('',blank),...pairs.map(([value,name])=>pair(value,name))];
+ const freshItem=()=>({id:crypto.randomUUID(),kind:'',name:'',qty:null,material:'',paint_color:'',custom_color:'',spec:'',note:'',detail:{},override:{}});
+ const freshPlace=()=>({id:crypto.randomUUID(),province:'',city:'',site_name:'',contact_name:'',contact_phone:'',due:'',due_planned:false,phase:'',voltage:'',frequency:'',install:'',note:'',items:[freshItem()]});
+ const status=(value='')=>{const node=e('p',value,'qt-status');node.setAttribute('role','status');return node;};
+ const installText=x=>label(installation,x);
+ const electricalText=x=>[label(phase,x.phase),label(voltage,x.voltage),label(frequency,x.frequency)].filter(Boolean).join(' · ');
+ const addressText=p=>[p.province,p.city].filter(Boolean).join(' ');
+ const placeName=(p,i)=>p.site_name||addressText(p)||('납품 장소 '+(i+1));
+ const itemName=i=>i.name||label(kinds,i.kind)||'품목 미입력';
+ const dueText=p=>p.due?p.due+(p.due_planned?' (예정)':''):'미정';
+ const canCall=async(path,body)=>{await token();return request(path,body);};
+ const dialogActive=node=>node.isConnected&&node.open;
+ const quoteQuery=()=>quotePath+'?select=id,quote_number,company_id,company_name,location_count,entry_source,proxy_name,received_at,recorded_at,updated_at';
+ let pageRoot=null, pageVersion=0, list=[], pageSize=40;
+
+ function localDateTime(value=new Date()){
+  const parts=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{
+   timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit',
+   hour:'2-digit',minute:'2-digit',hourCycle:'h23'
+  }).formatToParts(new Date(value)).map(x=>[x.type,x.value]));
+  return parts.year+'-'+parts.month+'-'+parts.day+'T'+parts.hour+':'+parts.minute;
+ }
+
+ function textField(parent,title,model,key,settings={}){
+  const {type='text',placeholder='',maxlength=120}=settings;
+  const node=input(parent,title,model[key]??'',type,{placeholder});
+  if(type==='number'){node.min='1';node.step='1';}
+  else node.maxLength=maxlength;
+  if(type==='textarea')node.rows=2;
+  node.oninput=()=>{model[key]=node.value;};
+  return node;
+ }
+ function selectField(parent,title,model,key,choices,placeholder='미확인',afterChange){
+  const node=input(parent,title,model[key]??'','text',{choices:options(choices,placeholder)});
+  node.onchange=()=>{model[key]=node.value;afterChange?.();};
+  return node;
+ }
+ function duePicker(parent,place){
+  const box=e('div',undefined,'qt-due');
+  const details=e('details',undefined,'qt-calendar'),summary=e('summary'),calendar=e('div',undefined,'qt-calendar-body');
+  let month=(place.due||today()).slice(0,7);
+  function updateSummary(){summary.textContent=place.due?'납기일 '+place.due:'납기일 선택';}
+  function move(step){
+   const [year,n]=month.split('-').map(Number);
+   month=new Date(Date.UTC(year,n-1+step,1)).toISOString().slice(0,7);
+   draw();
+  }
+  function draw(){
+   calendar.replaceChildren();
+   const [year,n]=month.split('-').map(Number),heading=e('strong',year+'년 '+n+'월');
+   const previous=btn('‹',()=>move(-1)),next=btn('›',()=>move(1));
+   previous.setAttribute('aria-label','이전 달');next.setAttribute('aria-label','다음 달');
+   calendar.append(append(e('div',undefined,'qt-calendar-head'),previous,heading,next));
+   const grid=e('div',undefined,'qt-calendar-grid');
+   for(const day of ['일','월','화','수','목','금','토'])grid.append(e('span',day,'qt-weekday'));
+   const first=new Date(Date.UTC(year,n-1,1)).getUTCDay(),last=new Date(Date.UTC(year,n,0)).getUTCDate();
+   const todayDate=today();
+   for(let i=0;i<first;i++)grid.append(e('span'));
+   for(let i=1;i<=last;i++){
+    const date=month+'-'+String(i).padStart(2,'0'),isToday=date===todayDate;
+    const day=btn(String(i),()=>{
+     place.due=date;
+     updateSummary();
+     planned.disabled=false;
+     details.open=false;
+     summary.focus();
+    },'qt-day'+(isToday?' qt-today':''));
+    if(isToday)day.append(e('small','오늘'));
+    day.setAttribute('aria-label',date+(isToday?' 오늘':''));
+    if(isToday)day.setAttribute('aria-current','date');
+    day.setAttribute('aria-pressed',String(date===place.due));
+    grid.append(day);
+   }
+   calendar.append(grid);
+  }
+  details.ontoggle=()=>{if(details.open)draw();};
+  details.append(summary,calendar);
+  const planned=input(box,'예정',place.due_planned,'checkbox');
+  planned.disabled=!place.due;
+  planned.onchange=()=>{place.due_planned=planned.checked;};
+  const clear=btn('날짜 미정',()=>{
+   place.due='';place.due_planned=false;
+   planned.checked=false;planned.disabled=true;
+   updateSummary();details.open=false;
+  },'qt-clear');
+  box.prepend(details);
+  box.append(clear);
+  parent.append(box);
+  updateSummary();
+ }
+
+ function itemFields(parent,item,remove){
+  const card=e('section',undefined,'qt-item'),grid=e('div',undefined,'ws-grid');
+  const special=e('div'),painting=e('div');
+  card.append(append(e('div',undefined,'qt-heading'),e('h4','납품 품목'),btn('품목 제거',remove,'qt-plain')),grid);
+  function productSpecific(){
+   special.replaceChildren();
+   const detail=item.detail;
+   if(item.kind==='air_shower'||item.kind==='pass_box'){
+    if(item.kind==='air_shower')textField(special,'사용 인원 (명)',detail,'occupants',{type:'number'});
+    for(const [key,title] of dimensions){
+     const group=e('div',undefined,'qt-dimensions');
+     group.append(e('span',title+' (mm)'));
+     const dims=e('div',undefined,'qt-dimension-grid');
+     for(const [axis,axisName] of [['w','가로 W'],['d','깊이 D'],['h','높이 H']])
+      textField(dims,axisName,detail,key+'_'+axis,{type:'number'});
+     group.append(dims);special.append(group);
+    }
+    const doors=e('div',undefined,'ws-grid');
+    selectField(doors,'도어 작동',detail,'door_operation',doorOperation);
+    selectField(doors,'도어 방식',detail,'door_style',doorStyle);
+    if(item.kind==='air_shower')selectField(doors,'도어 방향 (기존 양식 번호)',detail,'door_direction',doorDirection);
+    special.append(doors);
+   }else if(item.kind==='hepa_box'){
+    const parts=e('div',undefined,'ws-grid');
+    textField(parts,'필터 규격',detail,'filter_size',{placeholder:'예: 610×610×150'});
+    textField(parts,'댐퍼 규격',detail,'damper_size',{placeholder:'예: Ø250'});
+    textField(parts,'펀칭망 재질',detail,'mesh_material');
+    special.append(parts);
+   }
+  }
+  function colorField(){
+   painting.replaceChildren();
+   if(item.material!=='steel')return;
+   const row=e('div',undefined,'ws-grid'),custom=e('div');
+   selectField(row,'도장색상',item,'paint_color',paint,'미확인',()=>{custom.hidden=item.paint_color!=='custom';});
+   textField(custom,'지정 색상',item,'custom_color');
+   custom.hidden=item.paint_color!=='custom';
+   row.append(custom);painting.append(row);
+  }
+  selectField(grid,'품목 종류',item,'kind',kinds,'품목 선택',productSpecific);
+  textField(grid,'품목명·모델',item,'name',{placeholder:'기타 품목은 이름 입력'});
+  textField(grid,'수량',item,'qty',{type:'number',placeholder:'미확인 시 공란'});
+  selectField(grid,'재질',item,'material',material,'미확인',colorField);
+  card.append(painting,special);
+  productSpecific();colorField();
+
+  const separate=e('details',undefined,'qt-overrides'),over=e('div',undefined,'ws-grid');
+  separate.open=Object.values(item.override).some(Boolean);
+  separate.append(e('summary','이 품목의 전원·설치 조건 별도 지정'),over);
+  selectField(over,'전기 상',item.override,'phase',phase,'장소 조건대로');
+  selectField(over,'전압',item.override,'voltage',voltage,'장소 조건대로');
+  selectField(over,'주파수',item.override,'frequency',frequency,'장소 조건대로');
+  selectField(over,'설치 방식',item.override,'install',installation,'장소 조건대로');
+  card.append(separate);
+  textField(card,'사양·비고',item,'note',{type:'textarea',placeholder:'선택지에 없는 사양이나 추가 요청사항',maxlength:3000});
+  parent.append(card);
+ }
+
+ function placeFields(parent,place,index,remove){
+  const regionPairs=Object.keys(regions).map(value=>[value,value]);
+  const card=e('section',undefined,'qt-place'),grid=e('div',undefined,'ws-grid'),cityBox=e('div');
+  card.append(append(e('div',undefined,'qt-heading'),e('h3','납품 장소 '+(index+1)),btn('장소 제거',remove,'qt-plain')),grid);
+  function cityField(){
+   cityBox.replaceChildren();
+   const part=selectField(cityBox,'시·군·구',place,'city',(regions[place.province]||[]).map(v=>[v,v]),'선택');
+   part.disabled=!place.province||!(regions[place.province]||[]).length;
+  }
+  selectField(grid,'주소 · 시·도',place,'province',regionPairs,'선택',()=>{place.city='';cityField();});
+  grid.append(cityBox);cityField();
+  textField(grid,'현장명',place,'site_name',{placeholder:'주소와 현장명 중 하나는 입력'});
+  textField(grid,'현장 담당자',place,'contact_name');
+  textField(grid,'현장 연락처',place,'contact_phone',{type:'tel'});
+  duePicker(card,place);
+  const electric=e('div',undefined,'ws-grid');
+  selectField(electric,'전기 상',place,'phase',phase);
+  selectField(electric,'전압',place,'voltage',voltage);
+  selectField(electric,'주파수',place,'frequency',frequency);
+  selectField(electric,'설치 방식',place,'install',installation);
+  card.append(electric);
+  textField(card,'장소 비고',place,'note',{type:'textarea',placeholder:'선택지에 없는 전기사양·현장 조건',maxlength:3000});
+  const items=e('div',undefined,'qt-items');
+  function drawItems(){
+   items.replaceChildren();
+   for(const item of place.items)itemFields(items,item,()=>{
+    if(place.items.length>1){place.items=place.items.filter(x=>x!==item);drawItems();}
+   });
+   if(place.items.length===1){
+    const removeOnly=items.querySelector('.qt-item .qt-plain');
+    if(removeOnly)removeOnly.hidden=true;
+   }
+  }
+  drawItems();
+  card.append(items,btn('＋ 품목 추가',()=>{place.items.push(freshItem());drawItems();}));
+  parent.append(card);
+ }
+
+ function draftError(draft){
+  if(!draft.company_id&&!clean(draft.company_name))return '업체를 선택하거나 직접 입력해 주세요.';
+  if(!draft.received||Number.isNaN(Date.parse(draft.received+':00+09:00')))return '견적 접수 날짜와 시간을 확인해 주세요.';
+  if(draft.paper&&!clean(draft.proxy_name))return '대리자명을 입력해 주세요.';
+  for(const [pi,p] of draft.locations.entries()){
+   const completeAddress=p.province&&(p.city||cityOnly.has(p.province));
+   if(!completeAddress&&!clean(p.site_name))return '납품 장소 '+(pi+1)+'의 시·군·구 또는 현장명을 입력해 주세요.';
+   if(p.due&&!validDate(p.due))return '납품 장소 '+(pi+1)+'의 납기일을 확인해 주세요.';
+   for(const [ii,i] of p.items.entries()){
+    const where='납품 장소 '+(pi+1)+' · 품목 '+(ii+1)+'의 ';
+    if(!i.kind)return where+'품목 종류를 선택해 주세요.';
+    if(i.kind==='other'&&!clean(i.name))return where+'품목명을 입력해 주세요.';
+    if(clean(i.qty)&&(!/^[1-9]\d{0,8}$/.test(clean(i.qty))))return where+'수량은 1 이상의 정수로 입력해 주세요.';
+    if(i.material==='steel'&&i.paint_color==='custom'&&!clean(i.custom_color))return where+'지정 색상을 입력해 주세요.';
+   }
+  }
+  return '';
+ }
+
+ function payloadOf(draft){
+  const locations=draft.locations.map(p=>({
+   ...p,site_name:clean(p.site_name),contact_name:clean(p.contact_name),contact_phone:clean(p.contact_phone),
+   note:clean(p.note),due_planned:Boolean(p.due&&p.due_planned),
+   items:p.items.map(i=>{
+    const item={...i,name:clean(i.name),qty:clean(i.qty)?Number(i.qty):null,note:clean(i.note)};
+    if(item.material!=='steel'){item.paint_color='';item.custom_color='';}
+    else item.custom_color=item.paint_color==='custom'?clean(item.custom_color):'';
+    const include=item.kind==='hepa_box'?['filter_size','damper_size','mesh_material']:
+     ['air_shower','pass_box'].includes(item.kind)?
+      ['outer_w','outer_d','outer_h','inner_w','inner_d','inner_h','door_operation','door_style',...(item.kind==='air_shower'?['occupants','door_direction']:[])]:[];
+    item.detail=Object.fromEntries(include.filter(k=>clean(i.detail[k])).map(k=>[k,clean(i.detail[k])]));
+    return item;
+   })
+  }));
+  return {locations};
+ }
+
+ async function quoteForm(existing=null){
+  if(!allowed()||(existing&&!representative()))return;
+  const paper=!representative(),d=dialog(existing?'견적 체크리스트 수정':paper?'종이 체크리스트 대리 기록':'새 견적 체크');
+  d.classList.add('qt-dialog');
+  const message=status('거래처 목록을 불러오는 중…');
+  d.append(message);
+  let companies;
+  try{companies=await canCall(companyPath+'?select=id,name&order=sort_order.asc,name.asc&limit=1000');}
+  catch{message.textContent='거래처 목록을 불러오지 못했습니다.';d.append(btn('닫기',()=>d.close()));return;}
+  if(!dialogActive(d))return;
+  const draft={
+   id:existing?.id||crypto.randomUUID(),rev:existing?.rev||null,paper,proxy_name:'',
+   company_id:existing?.company_id||'',company_name:existing?.company_name||'',
+   received:localDateTime(existing?.received_at),locations:existing?structuredClone(existing.payload.locations):[freshPlace()]
+  };
+  for(const p of draft.locations)for(const i of p.items){i.detail=i.detail||{};i.override=i.override||{};}
+  const common=e('div',undefined,'ws-grid'),placeList=e('div',undefined,'qt-places'),direct=e('div');
+  const company=input(common,'업체명',draft.company_id|| (draft.company_name?'direct':''),'text',{choices:options(companies.map(c=>[c.id,c.name]).concat([['direct','직접 입력']]),'업체 선택')});
+  const manualName=input(direct,'업체명 직접 입력',draft.company_id?'':draft.company_name);
+  manualName.maxLength=120;
+  manualName.oninput=()=>{if(company.value==='direct')draft.company_name=manualName.value;};
+  direct.hidden=company.value!=='direct';
+  company.onchange=()=>{
+   const found=companies.find(c=>c.id===company.value);
+   draft.company_id=found?.id||'';
+   if(found)draft.company_name=found.name;
+   else draft.company_name=company.value==='direct'?manualName.value:'';
+   direct.hidden=company.value!=='direct';
+  };
+  common.append(direct);
+  textField(common,'견적 접수 일시 (한국 시간)',draft,'received',{type:'datetime-local'});
+  if(paper)textField(common,'대리자명',draft,'proxy_name',{maxlength:70,placeholder:'종이 체크리스트를 입력한 직원 이름'});
+  function drawPlaces(){
+   placeList.replaceChildren();
+   draft.locations.forEach((place,i)=>placeFields(placeList,place,i,()=>{
+    if(draft.locations.length>1){draft.locations=draft.locations.filter(x=>x!==place);drawPlaces();}
+   }));
+   if(draft.locations.length===1){
+    const removeOnly=placeList.querySelector('.qt-place > .qt-heading .qt-plain');
+    if(removeOnly)removeOnly.hidden=true;
+   }
+  }
+  drawPlaces();
+  const save=btn('저장하고 견적요청서 보기',async()=>{
+   if(save.disabled)return;
+   if(!company.value){message.textContent='업체를 선택하거나 직접 입력해 주세요.';return;}
+   const invalid=draftError(draft);
+   if(invalid){message.textContent=invalid;return;}
+   save.disabled=true;
+   message.textContent='견적요청서를 저장하는 중…';
+   try{
+    const result=await canCall(rpc+'workmemo_save_quote',{
+     p_id:draft.id,p_rev:draft.rev,p_company_id:draft.company_id||null,
+     p_company_name:draft.company_name,p_received_at:draft.received+':00+09:00',
+     p_proxy_name:draft.proxy_name,p_data:payloadOf(draft)
+    });
+    if(result.result==='saved'){
+     if(dialogActive(d))await quoteDocument(result.id);
+     if(pageRoot?.isConnected)await readList();
+    }else{
+     message.textContent=result.result==='conflict'?'다른 화면에서 먼저 저장했습니다. 입력 내용을 확인한 뒤 목록에서 다시 열어 주세요.':
+      '업체, 접수 일시, 납품 장소와 품목을 확인해 주세요.';
+    }
+   }catch{message.textContent='저장을 확인하지 못했습니다. 같은 화면에서 다시 눌러 확인해 주세요.';}
+   finally{save.disabled=false;}
+  },'primary');
+  message.textContent='';
+  d.append(common,placeList,btn('＋ 납품 장소 추가',()=>{draft.locations.push(freshPlace());drawPlaces();}),
+   append(e('div',undefined,'qt-actions ws-actions'),save,btn('취소',()=>d.close())));
+  d.append(message);
+ }
+
+ function materialText(item){
+  const name=label(material,item.material)||'미확인';
+  if(item.material!=='steel')return name;
+  const color=item.paint_color==='custom'?item.custom_color:label(paint,item.paint_color);
+  return [name,color].filter(Boolean).join(' · ');
+ }
+
+ function specifications(item){
+  const x=item.detail||{},parts=[];
+  if(x.occupants)parts.push('사용 인원 '+x.occupants+'명');
+  for(const [key,title] of dimensions){
+   const sizes=['w','d','h'].map(k=>x[key+'_'+k]);
+   if(sizes.some(Boolean))parts.push(title+' '+sizes.map(v=>v||'미확인').join(' × ')+' mm');
+  }
+  const door=[label(doorOperation,x.door_operation),label(doorStyle,x.door_style),label(doorDirection,x.door_direction)].filter(Boolean);
+  if(door.length)parts.push('도어 '+door.join(' · '));
+  for(const [key,title] of [['filter_size','필터'],['damper_size','댐퍼'],['mesh_material','펀칭망']])
+   if(x[key])parts.push(title+' '+x[key]);
+  if(item.note)parts.push(item.note);
+  return parts.join('\n');
+ }
+
+ function documentPlace(doc,p,index){
+  const card=e('section',undefined,'qt-document-place'),terms=e('dl',undefined,'qt-facts');
+  card.append(e('h3','납품 장소 '+(index+1)+' · '+placeName(p,index)));
+  for(const [k,v] of [
+   ['주소',addressText(p)],['납기일',dueText(p)],['전기사양',electricalText(p)||'미확인'],
+   ['설치 조건',installText(p.install)||'미확인'],['현장 담당',[p.contact_name,p.contact_phone].filter(Boolean).join(' · ')],
+   ['장소 비고',p.note]
+  ])if(v)terms.append(e('dt',k),e('dd',v));
+  card.append(terms,table(['품목','사양·비고','재질·도장','전원·설치 예외','수량'],p.items.map(i=>[
+   itemName(i),e('span',specifications(i)||'미확인','qt-preline'),materialText(i),
+   [electricalText(i.override||{}),installText(i.override?.install)].filter(Boolean).join(' · ')||'장소 조건',
+   i.qty??'미확인'
+  ]),'qt-document-table'));
+  doc.append(card);
+ }
+
+ function requestForm(parent,quote,reload){
+  const box=e('section',undefined,'qt-request-form'),draft={target:'',field:'',details:''},where=[pair('','견적 공통')];
+  quote.payload.locations.forEach((p,pi)=>{
+   const title=placeName(p,pi);
+   where.push(pair(p.id,(pi+1)+'번 장소 · '+title));
+   p.items.forEach((i,ii)=>where.push(pair(p.id+'/'+i.id,(pi+1)+'-'+(ii+1)+' · '+title+' / '+itemName(i))));
+  });
+  const target=input(box,'보완 대상','','text',{choices:where});
+  target.onchange=()=>{draft.target=target.value;};
+  textField(box,'보완 항목',draft,'field',{placeholder:'예: 출구 도어 방향',maxlength:100});
+  textField(box,'요청 내용',draft,'details',{type:'textarea',placeholder:'어떤 내용을 확인하거나 수정해야 하는지 입력',maxlength:3000});
+  const message=status(),requestId=crypto.randomUUID();
+  const save=btn('보완 요청 저장',async()=>{
+   if(save.disabled)return;
+   if(!clean(draft.field)||!clean(draft.details)){message.textContent='보완 항목과 요청 내용을 입력해 주세요.';return;}
+   save.disabled=true;
+   const [location,product]=draft.target.split('/');
+   try{
+    const result=await canCall(rpc+'workmemo_add_quote_request',{
+     p_id:requestId,p_quote_id:quote.id,p_location_id:location||null,p_product_id:product||null,
+     p_field_name:clean(draft.field),p_request_text:clean(draft.details)
+    });
+    if(result.result==='saved')await reload();
+    else message.textContent=result.result==='target_changed'?'납품 장소나 품목이 바뀌었습니다. 문서를 다시 열어 주세요.':'보완 요청을 확인해 주세요.';
+   }catch{message.textContent='요청 저장에 실패했습니다. 다시 시도해 주세요.';}
+   finally{save.disabled=false;}
+  },'primary');
+  box.append(save,message);
+  parent.append(box);
+ }
+
+ async function quoteDocument(id){
+  if(!allowed())return;
+  const d=dialog('견적요청서');d.classList.add('qt-dialog','qt-document');
+  const wrapper=e('div',undefined,'qt-document-sheet'),message=status('견적요청서를 불러오는 중…');
+  d.append(wrapper,message);
+  try{
+   const [quotes,requests]=await Promise.all([
+    canCall(quotePath+'?select=*&id=eq.'+encodeURIComponent(id)),
+    canCall(requestPath+'?select=*&quote_id=eq.'+encodeURIComponent(id)+'&order=requested_at.desc,id.desc')
+   ]);
+   const quote=quotes[0];
+   if(!quote)throw Error('Quote not found');
+   if(!dialogActive(d))return;
+   const meta=append(e('div',undefined,'qt-doc-meta'),e('small','견적번호 '+quote.quote_number),
+    e('h2',quote.company_name),e('p','견적 접수 '+changedAtText(quote.received_at)),
+    e('p',(quote.entry_source==='paper'?'종이 대리 입력 · '+quote.proxy_name+' · ':'저장 · ')+changedAtText(quote.recorded_at)));
+   if(quote.updated_at!==quote.recorded_at)
+    meta.append(e('p','최종 수정 '+changedAtText(quote.updated_at)));
+   wrapper.append(meta);
+   quote.payload.locations.forEach((p,i)=>documentPlace(wrapper,p,i));
+   const revisions=e('div',undefined,'qt-requests'),reload=()=>dialogActive(d)?quoteDocument(id):Promise.resolve();
+   revisions.append(e('h3','보완 요청'));
+   if(!requests.length)revisions.append(e('p','등록된 보완 요청이 없습니다.'));
+   for(const r of requests){
+    const card=append(e('article',undefined,'qt-request'),
+     append(e('div',undefined,'qt-heading'),e('strong',r.field_name),e('span',r.resolved_at?'처리 완료':'확인 필요',r.resolved_at?'qt-resolved':'qt-pending')),
+     e('small',r.target_label+' · '+r.requester_name+' · '+changedAtText(r.requested_at)),
+     e('p',r.request_text,'qt-preline'));
+    if(representative()&&!r.resolved_at){
+     const finish=btn('처리 완료로 표시',async()=>{
+      if(finish.disabled)return;
+      finish.disabled=true;
+      try{await canCall(rpc+'workmemo_resolve_quote_request',{p_id:r.id});await reload();}
+      catch{message.textContent='처리 상태를 저장하지 못했습니다.';}
+      finally{finish.disabled=false;}
+     });
+     card.append(finish);
+    }
+    revisions.append(card);
+   }
+   wrapper.append(revisions);
+   if(office())requestForm(revisions,quote,reload);
+   const actions=e('div',undefined,'qt-actions ws-actions');
+   if(representative())actions.append(btn('체크리스트 수정',()=>quoteForm(quote),'primary'));
+   actions.append(btn('닫기',()=>d.close()));
+   wrapper.append(actions);
+   message.textContent='';
+  }catch{
+   message.textContent='견적요청서를 불러오지 못했습니다.';
+   d.append(btn('닫기',()=>d.close()));
+  }
+ }
+
+ async function companyManager(){
+  if(!office())return;
+  const d=dialog('자주 거래하는 업체'),listBox=e('div'),draft={name:''},message=status();
+  textField(d,'추가할 업체명',draft,'name');
+  async function load(){
+   try{
+    const companies=await canCall(companyPath+'?select=id,name&order=sort_order.asc,name.asc&limit=1000');
+    listBox.replaceChildren(...companies.map(c=>e('p',c.name)));
+   }catch{message.textContent='업체 목록을 불러오지 못했습니다.';}
+  }
+  const add=btn('업체 추가',async()=>{
+   if(add.disabled)return;
+   if(!clean(draft.name)){message.textContent='업체명을 입력해 주세요.';return;}
+   add.disabled=true;
+   try{
+    const result=await canCall(rpc+'workmemo_add_quote_company',{p_name:clean(draft.name)});
+    message.textContent=result.result==='exists'?'이미 등록된 업체입니다.':result.result==='saved'?'업체를 추가했어요.':'업체명을 확인해 주세요.';
+    if(result.result==='saved')await load();
+   }catch{message.textContent='업체를 추가하지 못했습니다.';}
+   finally{add.disabled=false;}
+  },'primary');
+  d.append(append(e('div',undefined,'ws-actions'),add,btn('닫기',()=>d.close())),message,listBox);
+  await load();
+ }
+
+ function drawList(more){
+  if(!pageRoot?.isConnected)return;
+  pageRoot.replaceChildren();
+  if(!list.length){pageRoot.append(e('p','저장된 견적요청서가 없습니다.','ws-empty'));return;}
+  for(const quote of list){
+   const card=e('article',undefined,'qt-list-record');
+   const info=append(e('div'),e('small',quote.quote_number),e('h3',quote.company_name),
+    e('p',changedAtText(quote.received_at)+' · 납품 장소 '+quote.location_count+'곳'+(quote.entry_source==='paper'?' · 종이 대리 입력':'')));
+   card.append(info,btn('견적요청서 보기',()=>quoteDocument(quote.id)));
+   pageRoot.append(card);
+  }
+  if(more)pageRoot.append(btn('더 보기',()=>readList(true)));
+ }
+ async function readList(extend=false){
+  const version=++pageVersion,root=pageRoot;
+  if(!root?.isConnected)return;
+  if(!extend)root.replaceChildren(status('견적 목록을 불러오는 중…'));
+  try{
+   const offset=extend?list.length:0;
+   const rows=await canCall(quoteQuery()+'&order=received_at.desc,id.desc&limit='+(pageSize+1)+'&offset='+offset);
+   if(version!==pageVersion||!root.isConnected)return;
+   list=extend?[...list,...rows.slice(0,pageSize)]:rows.slice(0,pageSize);
+   drawList(rows.length>pageSize);
+  }catch{
+   if(version===pageVersion&&root.isConnected)root.replaceChildren(status('견적 목록을 불러오지 못했습니다.'),btn('다시 연결',()=>readList()));
+  }
+ }
+ return {
+  show(){
+   if(!allowed())return;
+   const actions=representative()?[btn('새 견적 체크',()=>quoteForm(),'primary')]:
+    [btn('종이 체크리스트 대리 기록',()=>quoteForm(),'primary'),btn('자주 거래하는 업체',companyManager)];
+   section(representative()?'견적 체크':'견적요청서',actions);
+   pageRoot=e('div',undefined,'qt-list');
+   panel.append(pageRoot);
+   return readList();
+  },
+  refresh:readList
+ };
+};
