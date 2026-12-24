@@ -600,14 +600,14 @@ function factoryPage(){
  const entry=products.find(x=>x.key===factorySelection);
  const select=input(panel,'제조 상태를 바꿀 제품',entry?.key||'','text',{choices:[
   {value:'',label:'제품 선택'},
-  ...products.map(({p,c,key})=>({value:key,label:childLabel(p,c)+' · '+c.product+' · '+(p.customer||'')+' · '+formatDate(p)}))
+  ...products.map(({p,c,key})=>({value:key,label:childLabel(p,c)+deliveryRegionTag(p.address)+' · '+c.product+' · '+(p.customer||'')+' · '+formatDate(p)}))
  ]});
  select.className='mfg-product-pick';
  select.onchange=()=>{factorySelection=select.value;processFeedback=null;render();};
  if(!entry)return;
- const {p,c}=entry,card=e('section',undefined,'ws-card mfg-card');
- card.append(e('h2',childLabel(p,c)+' · '+c.product),
-  e('p',formatDate(p)+' · '+(deliveryRegion(p.address)||'납기처 미정')+' · 수량 '+(c.qty??'미정')));
+ const {p,c}=entry,card=e('section',undefined,'ws-card mfg-card'),regionTag=deliveryRegionTag(p.address);
+ card.append(e('h2',childLabel(p,c)+regionTag+' · '+c.product),
+  e('p',formatDate(p)+(regionTag?'':' · 납기처 미정')+' · 수량 '+(c.qty??'미정')));
  if(c.spec)card.append(e('p',c.spec));
  if(c.note)card.append(e('p',c.note,'mfg-field-note'));
  card.append(processEditor(p,c,render));
@@ -766,17 +766,25 @@ function renderWorkspace(){
  if(page==='purchase'&&!viewing())purchasePage();
  if(page==='field')fieldPage()
 }
+const metroDeliveryRegion=/^(서울|부산|인천|대구|광주|울산|대전|세종)$/;
 function deliveryRegion(address){
  const parts=String(address||'').trim().replace(/^(?:대한민국\s+)?(?:\(?\d{5}\)?\s+)?/,'').split(/[\s,]+/);
- const regions={서울특별시:'서울',세종특별자치시:'세종',경기도:'경기',강원특별자치도:'강원',강원도:'강원',충청남도:'충남',충청북도:'충북',전북특별자치도:'전북',전라북도:'전북',전라남도:'전남',경상북도:'경북',경상남도:'경남',제주특별자치도:'제주',제주도:'제주'};
+ const regions={서울특별시:'서울',세종특별자치시:'세종',경기도:'경기',강원특별자치도:'강원',강원도:'강원',충청남도:'충남',충청북도:'충북',전북특별자치도:'전북',전라북도:'전북',전라남도:'전남',전남광주통합특별시:'전남광주',경상북도:'경북',경상남도:'경남',제주특별자치도:'제주',제주도:'제주'};
  const first=parts[0],second=parts[1]||'';
  const region=regions[first]||first.replace(/^(서울|부산|인천|대구|광주|울산|대전|세종)(광역시|시)$/,'$1');
- const province=/^(경기|강원|충남|충북|전북|전남|경북|경남|제주)$/.test(region);
- const metro=/^(서울|부산|인천|대구|광주|울산|대전|세종)$/.test(region);
+ const province=/^(경기|강원|충남|충북|전북|전남|전남광주|경북|경남|제주)$/.test(region);
+ const metro=metroDeliveryRegion.test(region);
  const local=/^[가-힣]{1,6}(시|군|구)$/.test(second);
  if(!province&&!metro)return /^[가-힣]{1,6}$/.test(first)?first:'미정';
  if(local||(province&&/^[가-힣]{2,4}$/.test(second)&&!/(로|길|읍|면|동|리|공장|센터)$/.test(second)))return region+' '+second;
  return region;
+}
+function deliveryRegionTag(address){
+ const [region,local]=deliveryRegion(address).split(' ');
+ if(!region||['미정','미확정','미입력','보류','없음'].includes(region))return '';
+ if(region==='전남광주'&&local?.endsWith('구'))return ' (광주)';
+ const place=metroDeliveryRegion.test(region)?region:(local||region).replace(/[시군구]$/,'');
+ return place?' ('+place+')':'';
 }
 function dashboard(){
  const actions=[btn('새 프로젝트',()=>projectDialog(), 'primary'),btn('데이터 백업',()=>fileDownload('통합업무-'+today()+'.json',JSON.stringify(db,null,2)))];
@@ -1066,7 +1074,7 @@ function monthCalendar(value){
   const dt=value+'-'+String(n).padStart(2,'0'),cell=e('div',undefined,'ws-cal-cell'+(dt===today()?' today':''));
   cell.append(e('strong',n));
   for(const p of db.projects.filter(p=>!isHeld(p)&&p.due===dt)){
-   const b=btn(p.code+' '+p.customer+(p.planned?' (예정)':''),()=>projectDialog(p),'event'+(p.planned?' planned':''));
+   const b=btn(p.code+deliveryRegionTag(p.address)+' '+p.customer+(p.planned?' (예정)':''),()=>projectDialog(p),'event'+(p.planned?' planned':''));
    b.style.whiteSpace='normal';cell.append(b);
   }
   for(const ev of db.events.filter(x=>x.date===dt)){
@@ -1086,7 +1094,7 @@ function calendar(){
  panel.append(append(e('div',undefined,'ws-actions'),btn('‹ 이전',()=>shift(-1)),forward,btn('이번 달',()=>{month=current;render()})));
  monthCalendar(month);
  monthCalendar(shiftMonth(month,1));
- panel.append(e('h2','납기일 미정'),...db.projects.filter(p=>active(p)&&!isHeld(p)&&!validDate(p.due)).map(p=>btn(p.code+' · '+p.customer+' · '+formatDate(p),()=>projectDialog(p))))
+ panel.append(e('h2','납기일 미정'),...db.projects.filter(p=>active(p)&&!isHeld(p)&&!validDate(p.due)).map(p=>btn(p.code+deliveryRegionTag(p.address)+' · '+p.customer+' · '+formatDate(p),()=>projectDialog(p))))
 }
 function eventDialog(ev,date){
  const d=dialog(viewing()?'일정 상세':ev?'일정 수정':'기타 일정 추가'),title=input(d,'일정명',ev?.title||''),dt=input(d,'일자',ev?.date||date,'date'),notes=input(d,'비고',ev?.note||'','textarea');
