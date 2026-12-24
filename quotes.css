@@ -31,8 +31,30 @@
 .qt-dimension-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; }
 .qt-dimension-grid label { min-width:0; }
 .qt-dimension-grid label input { min-width:0; width:100%; }
-.qt-overrides { margin:6px 0; padding:7px 8px; border:1px solid #d7e4e1; border-radius:8px; }
-.qt-overrides > summary { font-size:.92rem; font-weight:650; }
+.qt-more { margin:6px 0; padding:4px 8px; border:1px solid #d7e4e1; border-radius:8px; }
+.qt-more > summary { display:list-item; cursor:pointer; padding:8px 2px; font-size:.94rem; font-weight:650; }
+.qt-quick-stack { display:grid; gap:10px; min-width:0; }
+.qt-quick-stack > :empty { display:none; }
+.qt-quick-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+.qt-choice-group { padding:0; border:0; margin:0; min-inline-size:0; }
+.qt-choice-group legend { padding:0; margin-bottom:3px; font-weight:700; font-size:.94rem; }
+.qt-choice-row { display:flex; flex-wrap:wrap; gap:6px; }
+.qt-form .qt-choice { display:inline-flex; position:relative; margin:0; max-width:100%; cursor:pointer; }
+.qt-form .qt-choice > input { position:absolute; inset:0 auto auto 0; width:1px; height:1px; margin:0; opacity:0; }
+.qt-choice > span {
+  display:flex; align-items:center; min-height:46px; padding:6px 10px; border:1px solid #b6cac4;
+  border-radius:8px; background:white; color:#25413a; font-size:.99rem; font-weight:650; overflow-wrap:anywhere;
+}
+.qt-choice > input:checked + span { background:#14675c; border-color:#14675c; color:white; }
+.qt-choice > input:focus-visible + span { outline:2px solid #1d5e90; outline-offset:2px; }
+.qt-choice-group:disabled .qt-choice { cursor:default; }
+.qt-choice-group:disabled .qt-choice > span { opacity:.72; }
+.qt-manual { margin:3px 0 6px; }
+.qt-form .qt-due > .ws-check,.qt-form .qt-clear,.qt-form .qt-calendar summary { min-height:44px; }
+.qt-form .qt-due input[type=checkbox] { width:20px; height:20px; }
+.qt-save-bar { position:sticky; bottom:0; z-index:1; margin-top:9px; padding:7px 0; border-top:1px solid #d7e4e1; background:white; }
+.qt-save-bar .ws-actions { display:flex; flex-wrap:wrap; gap:7px; margin:0; }
+.qt-save-bar button { min-height:44px; }
 .qt-actions { margin:14px 0 8px; }
 .qt-status { margin:7px 0; color:#92401f; font-size:.95rem; }
 .qt-status:empty { display:none; }
@@ -67,4 +89,5 @@
   .qt-list-record { align-items:start; flex-wrap:wrap; }
   .qt-list-record button { min-height:42px; }
   .qt-dimension-grid { gap:4px; }
+  .qt-quick-grid { grid-template-columns:minmax(0,1fr); }
 }
