@@ -10,7 +10,7 @@ textarea{font:inherit;color:inherit;border:1px solid #d7e1de;background:white;pa
 
 [hidden]{display:none!important}#accessBadge{display:inline-block;color:#14675c;font-size:12px}dialog{max-height:90vh;overflow:auto}
 </style>
-<link rel="stylesheet" href="workspace.css?v=mobile-progress1">
+<link rel="stylesheet" href="workspace.css?v=manufacturing-2">
 </head>
 <body>
 <section id=gate><h1>피엔디산업 업무관리</h1><p>이메일로 로그인하세요.</p>
@@ -31,9 +31,9 @@ textarea{font:inherit;color:inherit;border:1px solid #d7e1de;background:white;pa
 <script>
 const base='https://kixdwmfewvbiwwcrbzmx.supabase.co',api='sb_publishable_9ATHhB-1Q3hO-1mo_9aHWg_j1M6pRTq';
 let session,busy=false,recoveryToken=null;
-async function request(path,body,method=body?'POST':'GET'){
+async function request(path,body,method=body?'POST':'GET',publicRead=false){
  const headers={apikey:api,'Content-Type':'application/json'}
- if(path.startsWith('/rest')&&session){headers.Authorization='Bearer '+session.access_token;headers.Prefer='return=representation'}
+ if(path.startsWith('/rest')&&session&&!publicRead){headers.Authorization='Bearer '+session.access_token;headers.Prefer='return=representation'}
  let r=await fetch(base+path,{method,headers,body:JSON.stringify(body),cache:'no-store',signal:AbortSignal.timeout(15000)})
  if(!r.ok)throw Error(String(r.status))
  return r.json()
@@ -65,24 +65,23 @@ login.onclick=async()=>{
  try{
   await authenticate('password',{email:mail.value.trim(),password:pw.value});
   pw.value='';
-  const [access,staffAccess]=await Promise.all([
-   request('/rest/v1/workspace_v1?select=owner'),
-   request(staffTable+'?select=rev')
-  ]);
-  const admin=access.length===1&&access[0].owner===session.user.id&&staffAccess.length===0;
-  const staff=access.length===0&&staffAccess.length===1;
-  if(!admin&&!staff){
+  let role=await request('/rest/v1/rpc/workmemo_company_role',{});
+  if(!role&&(await request(staffTable+'?select=rev')).length===1)role='viewer';
+  const badges={owner:'관리자 · 전체 관리',office:'사무실 · 전체 업무 관리',field:'현장 · 제조공정 수정',viewer:'직원 · 조회 전용'};
+  if(!Object.hasOwn(badges,role)){
    session=null;
    msg.textContent='접근 권한이 없습니다. 관리자에게 계정 승인을 요청하세요.';
    return;
   }
-  accessBadge.textContent=staff?'직원 · 조회 전용':'관리자 · 전체 관리';
+  window.workmemoCompanyRole=role;
+  accessBadge.textContent=badges[role];
   openDesk();
-  if(staff)await window.openSharedView();
+  if(role==='field'||role==='viewer')await window.openSharedView();
   else await window.openOfficeView();
  }catch{
   msg.textContent=session?'회사 저장소에 연결하지 못했습니다. 잠시 후 다시 시도하세요.':'로그인에 실패했습니다. 이메일과 비밀번호를 확인하세요.';
   session=null;
+  window.workmemoCompanyRole=null;
   desk.hidden=true;
   gate.hidden=false;
  }finally{
@@ -141,6 +140,6 @@ cancelRecovery.onclick=()=>{recoveryToken=null;newPass.value=repeatPass.value=''
 pw.onkeydown=e=>{if(e.key==='Enter')login.click()}
 logout.onclick=async()=>{if(session){try{await fetch(base+'/auth/v1/logout?scope=local',{method:'POST',headers:{apikey:api,Authorization:'Bearer '+session.access_token},signal:AbortSignal.timeout(5000)})}catch{}}session=null;location.reload()}
 </script>
-<script src="workspace.js?v=separate-personal1"></script>
+<script src="workspace.js?v=manufacturing-2"></script>
 </body>
 </html>

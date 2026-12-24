@@ -3,10 +3,19 @@
 'use strict';
 const nav = document.getElementById('workspace-nav'), panel = document.getElementById('workspace-panel');
 const viewing=()=>window.sharedReader===true;
+const companyRole=()=>window.workmemoCompanyRole;
+const factoryMode=()=>companyRole()==='field';
+const processAccess=()=>['owner','office','field'].includes(companyRole());
+const officeProcessAccess=()=>['owner','office'].includes(companyRole());
 window.openSharedView=async()=>{
  window.sharedReader=true;
  nav.querySelector('[data-page="purchase"]')?.remove();
- document.getElementById('state').textContent=window.publicStaff?'공개 일정현황':'직원 계정 · 조회 전용';
+ if(factoryMode()&&!nav.querySelector('[data-page="factory"]')){
+  const edit=btn('현황 수정',()=>navigate('factory'),'ws-factory-nav');
+  edit.dataset.page='factory';
+  nav.append(edit);
+ }
+ document.getElementById('state').textContent=window.publicStaff?'공개 일정현황':factoryMode()?'현장 계정 · 제조공정 관리':'직원 계정 · 조회 전용';
  await navigate('dashboard')
 };
 const endpoint = '/rest/v1/workspace_v1', staffEndpoint='/rest/v1/workspace_shared_v1', printEndpoint='/rest/v1/field_print_log';
@@ -16,6 +25,14 @@ let db=blank(), revision=null, loading=false, page='dashboard', history=false, p
 const expandedProjectStages = new Set();
 let lastFieldPrint=null,printLogLoaded=false,printLogError=false,printPending=false,printRecording=false;
 const fieldRange={mode:'all',from:'',through:''};
+const processStages=[['laser','레이저'],['bend','절곡'],['weld','용접'],['assemble','조립'],['paint','도장'],['pack','포장']];
+const processStatuses=[['waiting','대기'],['working','작업 중'],['done','완료']];
+const statusText=Object.fromEntries(processStatuses);
+const processLabel=Object.fromEntries(processStages);
+const processStatePath='/rest/v1/workmemo_process_state';
+const processEventPath='/rest/v1/workmemo_process_events';
+let processState=new Map(),processStateSignature='',processAvailable=false,processFetch=null,processSaving=false;
+let factorySelection='',processFeedback=null;
 const clone = x => structuredClone(x);
 const e = (tag, txt, cls) => {const node=document.createElement(tag);if(txt!==undefined)node.textContent=String(txt);if(cls)node.className=cls;return node};
 const append=(p,...children)=>{p.append(...children);return p};
@@ -377,14 +394,233 @@ function fileDownload(name,value,type='application/json'){const url=URL.createOb
 const csvCell=v=>'"'+String(v??'').replace(/^[=+\-@\t\r]/,"'$&").replaceAll('"','""')+'"';
 function csv(name,heads,rows){fileDownload(name,'\ufeff'+[heads,...rows].map(r=>r.map(csvCell).join(',')).join('\r\n'),'text/csv;charset=utf-8')}
 function exportProjects(){csv('프로젝트-'+today()+'.csv',['프로젝트','제품번호','고객사','납기일','구분','담당자','전화','납기처','제품','규격','수량',...productionColumns.map(x=>x[1]),'도장 색상','완료일','비고'],db.projects.flatMap(p=>p.children.map(c=>[p.code,childLabel(p,c),p.customer,formatDate(p),p.planned?'예정':'확정',p.contact,p.phone,p.address,c.product,c.spec,c.qty,...productionColumns.map(([k])=>k==='purchase'?(childPurchaseComplete(p,c)?'완료':'미완료'):k==='dispatch'?dispatchName(c):k==='paint'&&paintStatus(c)==='unknown'?'미확인':applicable(c,k)?c.dates[k]||'':'해당 없음'),paintColorLabel(c),completeDate(c),c.note])))}
+
+const processKey=(project,product,stage)=>JSON.stringify([project,product,stage]);
+const productKey=(p,c)=>JSON.stringify([p.id,c.id]);
+const processRecord=(p,c,stage)=>processState.get(processKey(p.id,c.id,stage));
+const processTargets=(p,c)=>Boolean(p.id&&c.id&&c.dates?.request&&!p.cancelled&&!isHeld(p));
+const factoryTargets=(p,c)=>processTargets(p,c)&&!c.dates.ship;
+const stageEnabled=(c,stage)=>stage!=='paint'||paintStatus(c)==='yes';
+const stageStatus=(p,c,stage)=>processRecord(p,c,stage)?.status||
+ (['paint','pack'].includes(stage)&&c.dates?.[stage]?'done':'waiting');
+
+function readProcessState(){
+ if(processFetch)return processFetch;
+ if(!processAccess()||!session)return Promise.resolve(false);
+ processFetch=(async()=>{
+  try{
+   await token();
+   const rows=[],limit=500;
+   for(let offset=0;;offset+=limit){
+    const batch=await request(processStatePath+'?select=event_id,project_id,product_id,stage,status,actor_name,recorded_at&order=project_id.asc,product_id.asc,stage.asc&limit='+limit+'&offset='+offset);
+    if(!Array.isArray(batch))throw Error('Invalid process records');
+    rows.push(...batch);
+    if(batch.length<limit)break;
+   }
+   const signature=rows.map(row=>row.event_id).join(',');
+   const changed=!processAvailable||processStateSignature!==signature;
+   processState=new Map(rows.map(row=>[processKey(row.project_id,row.product_id,row.stage),row]));
+   processStateSignature=signature;
+   processAvailable=true;
+   return changed;
+  }catch{
+   const changed=processAvailable;
+   processAvailable=false;
+   return changed;
+  }
+ })().finally(()=>{processFetch=null});
+ return processFetch;
+}
+
+async function saveProcess(p,c,stage,status,redraw){
+ if(processSaving||!processAvailable||!session||!processAccess()||!stageEnabled(c,stage))return;
+ const event=processRecord(p,c,stage),previous=stageStatus(p,c,stage),key=productKey(p,c);
+ if(status===previous)return;
+ processSaving=true;
+ processFeedback={key,text:processLabel[stage]+' 저장 중…',error:false};
+ redraw();
+ try{
+  if(processFetch)await processFetch;
+  await token();
+  const result=await request('/rest/v1/rpc/workmemo_set_process_status',{
+   p_project_id:p.id,p_product_id:c.id,p_stage:stage,p_status:status,
+   p_expected_status:previous,p_expected_event:event?.event_id??null
+  });
+  if(result.result==='conflict'){
+   await readProcessState();
+   processFeedback={key,text:'다른 화면에서 먼저 변경했습니다. 현재 상태를 확인한 뒤 다시 선택하세요.',error:true};
+  }else if(result.result==='unavailable'){
+   processFeedback={key,text:'이 공정은 현재 수정할 수 없습니다. 프로젝트 상태를 새로고침해 주세요.',error:true};
+  }else if(result.result==='saved'&&result.event){
+   processState.set(processKey(p.id,c.id,stage),result.event);
+   processFeedback={key,text:processLabel[stage]+' · '+statusText[status]+' 저장 완료',error:false};
+  }else if(result.result==='unchanged'){
+   processFeedback={key,text:'현재 상태가 '+statusText[status]+'입니다.',error:false};
+  }else{
+   throw Error('Process update failed');
+  }
+ }catch{
+  processFeedback={key,text:'저장을 확인하지 못했습니다. 다시 연결해 상태를 확인하세요.',error:true};
+  await readProcessState();
+ }finally{
+  processSaving=false;
+  redraw();
+  if(page!=='factory')render();
+ }
+}
+
+function processEditor(p,c,redraw){
+ const group=e('div',undefined,'mfg-editor');
+ const help=processFeedback?.key===productKey(p,c)?processFeedback:null;
+ const message=e('p',help?.text||(!processAvailable?'제조공정 기록에 연결할 수 없습니다.':''),'mfg-feedback'+(help?.error?' ws-danger':''));
+ message.setAttribute('role','status');
+ group.append(message);
+ if(!processAvailable){
+  group.append(btn('기록 다시 연결',async()=>{await readProcessState();redraw();},'primary'));
+  return group;
+ }
+ for(const [stage,label] of processStages){
+  const line=e('section',undefined,'mfg-stage'),mark=e('div',undefined,'mfg-stage-mark');
+  mark.append(e('h3',label));
+  line.append(mark);
+  if(!stageEnabled(c,stage)){
+   line.append(e('span',paintStatus(c)==='no'?'해당 없음':'도장 여부 확인 필요','mfg-na'));
+   group.append(line);
+   continue;
+  }
+  const current=stageStatus(p,c,stage),last=processRecord(p,c,stage);
+  if(last)mark.append(e('small',last.actor_name+' · '+changedAtText(last.recorded_at)));
+  const choices=e('div',undefined,'mfg-buttons');
+  choices.setAttribute('role','group');
+  choices.setAttribute('aria-label',label+' 상태');
+  for(const [status,title] of processStatuses){
+   const button=btn(title,()=>saveProcess(p,c,stage,status,redraw),'mfg-status');
+   button.dataset.status=status;
+   button.setAttribute('aria-pressed',String(current===status));
+   button.disabled=processSaving;
+   choices.append(button);
+  }
+  line.append(choices);
+  group.append(line);
+ }
+ return group;
+}
+
+function processSummaryBtn(p,c){
+ if(!officeProcessAccess()||!processTargets(p,c))return null;
+ const paint=paintStatus(c);
+ const activeStages=processStages.filter(([stage])=>stage!=='paint'||paint!=='no');
+ const completed=activeStages.filter(([stage])=>stageEnabled(c,stage)&&stageStatus(p,c,stage)==='done').length;
+ const work=activeStages.filter(([stage])=>stageEnabled(c,stage)&&stageStatus(p,c,stage)==='working').map(([,label])=>label);
+ const label=processAvailable?'제조 '+completed+'/'+activeStages.length+' 완료':'제조공정';
+ const button=btn(label,()=>processDialog(p,c),'ws-process-summary');
+ const box=append(e('div',undefined,'mfg-summary'),button);
+ if(processAvailable&&work.length)box.append(e('small',work.join('·')+' 작업 중'));
+ if(processAvailable&&paint==='unknown')box.append(e('small','도장 여부 확인 필요'));
+ return box;
+}
+
+function progressWithProcess(c,p){
+ const progress=progressCell(c,p),process=processSummaryBtn(p,c);
+ return process?append(e('div',undefined,'mfg-progress-cell'),progress,process):progress;
+}
+
+function processDialog(p,c){
+ const d=dialog(childLabel(p,c)+' · 제조공정'),body=e('div');
+ const redraw=()=>{if(d.open)body.replaceChildren(processEditor(p,c,redraw));};
+ d.append(e('p',c.product+' · '+formatDate(p)),body);
+ const historyPanel=e('div');
+ const historyButton=btn('공정 변경 이력',async()=>{
+  historyButton.disabled=true;
+  try{
+   await token();
+   const rows=await request(processEventPath+'?select=stage,previous_status,status,actor_name,recorded_at&project_id=eq.'+encodeURIComponent(p.id)+'&product_id=eq.'+encodeURIComponent(c.id)+'&order=recorded_at.desc&limit=20');
+   historyPanel.replaceChildren(rows.length?table(['공정','변경','기록자','일시'],rows.map(x=>[processLabel[x.stage],statusText[x.previous_status]+' → '+statusText[x.status],x.actor_name,changedAtText(x.recorded_at)])):empty('아직 기록된 공정 변경이 없습니다.'));
+  }catch{historyPanel.replaceChildren(empty('변경 이력을 불러오지 못했습니다.'));}
+  finally{historyButton.disabled=false;}
+ });
+ d.append(append(e('div',undefined,'ws-actions'),historyButton,btn('닫기',()=>d.close())),historyPanel);
+ redraw();
+}
+
+function factoryPage(){
+ section('현황 수정');
+ const products=sorted(db.projects).flatMap(p=>p.children.filter(c=>factoryTargets(p,c)).map(c=>({p,c,key:productKey(p,c)})));
+ if(!products.length){panel.append(empty('생산요청서가 완료된 미출고 제품이 없습니다.'));return;}
+ const entry=products.find(x=>x.key===factorySelection);
+ const select=input(panel,'제조 상태를 바꿀 제품',entry?.key||'','text',{choices:[
+  {value:'',label:'제품 선택'},
+  ...products.map(({p,c,key})=>({value:key,label:childLabel(p,c)+' · '+c.product+' · '+(p.customer||'')+' · '+formatDate(p)}))
+ ]});
+ select.className='mfg-product-pick';
+ select.onchange=()=>{factorySelection=select.value;processFeedback=null;render();};
+ if(!entry)return;
+ const {p,c}=entry,card=e('section',undefined,'ws-card mfg-card');
+ card.append(e('h2',childLabel(p,c)+' · '+c.product),
+  e('p',formatDate(p)+' · '+(deliveryRegion(p.address)||'납기처 미정')+' · 수량 '+(c.qty??'미정')));
+ if(c.spec)card.append(e('p',c.spec));
+ if(c.note)card.append(e('p',c.note,'mfg-field-note'));
+ card.append(processEditor(p,c,render));
+ panel.append(card);
+}
+
+function companyAccountDialog(){
+ if(companyRole()!=='owner')return;
+ const d=dialog('회사 계정 권한'),g=e('div',undefined,'ws-grid'),members=e('div'),message=e('p');
+ const email=input(g,'등록된 로그인 이메일','','email'),name=input(g,'직원 이름');
+ const role=input(g,'권한','field','text',{choices:[{value:'field',label:'현장 · 제조공정 입력'},{value:'office',label:'사무실 · 전체 업무 관리'}]});
+ name.maxLength=70;
+ message.setAttribute('role','status');
+ let pendingChange=false;
+ async function refreshMembers(){
+  try{
+   await token();
+   const rows=await request('/rest/v1/workmemo_company_roles?select=member_id,email,display_name,company_role&enabled=eq.true&order=display_name.asc');
+   members.replaceChildren(rows.length?table(['이름','이메일','권한',''],rows.map(x=>[
+    x.display_name,x.email,x.company_role==='office'?'사무실':'현장',
+    btn('권한 해제',()=>{if(confirm(x.display_name+' 계정의 회사 권한을 해제할까요?'))setMember(x.email,'','disable');},'ws-link-button')
+   ])):empty('별도로 승인한 사무실·현장 계정이 없습니다.'));
+  }catch{members.replaceChildren(empty('계정 목록을 불러오지 못했습니다.'));}
+ }
+ async function setMember(address,person,kind){
+  if(pendingChange)return;
+  pendingChange=true;
+  add.disabled=true;
+  message.textContent='저장 중…';
+  try{
+   await token();
+   const result=await request('/rest/v1/rpc/workmemo_set_company_member',{p_email:address,p_name:person,p_role:kind});
+   if(result.result==='saved'){
+    message.textContent=kind==='disable'?'권한을 해제했습니다.':'회사 권한을 부여했습니다.';
+    if(kind!=='disable'){email.value='';name.value='';}
+    await refreshMembers();
+   }else{
+    message.textContent=result.result==='not_found'?'등록·확인된 로그인 이메일을 찾을 수 없습니다.':result.result==='already_owner'?'현재 회사 관리자 계정입니다.':'이메일과 직원 이름을 확인해 주세요.';
+   }
+  }catch{message.textContent='권한 저장에 실패했습니다. 다시 확인해 주세요.';}
+  finally{pendingChange=false;add.disabled=false;}
+ }
+ const add=btn('권한 저장',()=>{
+  if(!email.value.trim()||!email.checkValidity()||!name.value.trim()){
+   message.textContent='로그인 이메일과 직원 이름을 입력하세요.';
+   return;
+  }
+  return setMember(email.value.trim(),name.value.trim(),role.value);
+ },'primary');
+ d.append(e('p','이미 로그인 계정이 있는 직원에게 이름과 업무 권한을 부여합니다.'),g,
+  append(e('div',undefined,'ws-actions'),add,btn('닫기',()=>d.close())),message,members);
+ refreshMembers();
+}
+
 async function load(){
- if(loading||(!session&&!window.publicStaff))return;
+ if(loading||processSaving||(!session&&!window.publicStaff))return;
  if(busy){lastError='업무관리 동기화 중입니다. 잠시 후 다시 연결하세요.';render();return}
  let redraw=true;
  loading=true;lock(true);lastError='';if(!revision)render();
- try{if(session)await token();let rows=await request((viewing()?staffEndpoint:endpoint)+'?select=rev,payload');
+ try{if(session)await token();let rows=await request((viewing()?staffEndpoint:endpoint)+'?select=rev,payload',undefined,'GET',factoryMode());
  if(rows.length!==1||rows[0].payload?.version!==1)throw Error('storage');
- if((['dashboard','projects','field'].includes(page))&&revision===rows[0].rev){redraw=false;return}
+ const processChanged=await readProcessState();
+ if((['dashboard','projects','field','factory'].includes(page))&&revision===rows[0].rev&&!processChanged){redraw=false;return}
  db=viewing()?{...blank(),projects:rows[0].payload.projects,events:rows[0].payload.events,changes:rows[0].payload.changes||[]}:rows[0].payload;revision=rows[0].rev;
  }catch(err){if(viewing()){db=blank();popup?.close()}revision=null;lastError='프로젝트 저장소에 연결되지 않았습니다. 관리자에게 연결 설정을 확인하세요.'}
  finally{loading=false;lock(false);if(redraw)render()}
@@ -400,13 +636,13 @@ async function saveDB(next){
  return ok
 }
 async function loadLastFieldPrint(){
- if(printLogLoaded||!session)return;printLogLoaded=true;printLogError=false;
+ if(printLogLoaded||!session||factoryMode())return;printLogLoaded=true;printLogError=false;
  try{await token();const rows=await request(printEndpoint+'?owner=eq.'+workspaceOwner+'&select=owner,printed_by,printed_at&order=printed_at.desc&limit=1');lastFieldPrint=rows[0]||null}
  catch{printLogError=true}
  if(page==='field'&&!loading)render()
 }
 async function recordFieldPrint(){
- if(printRecording||!session)return;printRecording=true;
+ if(printRecording||!session||factoryMode())return;printRecording=true;
  try{await token();const rows=await request(printEndpoint,{owner:workspaceOwner,printed_by:session.user.id,source:'field'},'POST');lastFieldPrint=rows[0]||null;printLogLoaded=true;printLogError=false;if(page==='field')render()}
  catch{printLogError=true;if(page==='field')render();alert('인쇄 일시 저장에 실패했습니다. 인터넷 연결 후 다시 시도해주세요.')}
  finally{printRecording=false}
@@ -415,7 +651,8 @@ window.addEventListener('beforeprint',()=>{if(page==='field')printPending=true})
 window.addEventListener('afterprint',()=>{if(printPending){printPending=false;recordFieldPrint()}});
 const tabs=[['dashboard','현황판'],['projects','프로젝트'],['calendar','일정'],['purchase','재고·발주'],['field','현장전달용']];
 function navigate(next){
- if(loading||(viewing()&&!['dashboard','projects','calendar','field'].includes(next)))return;
+ if(loading||next==='factory'&&!factoryMode()
+    ||viewing()&&!['dashboard','projects','calendar','field','factory'].includes(next))return;
  page=next;
  document.body.classList.add('workspace-wide');
  for(const button of nav.children)button.classList.toggle('active',button.dataset.page===page);
@@ -448,6 +685,7 @@ function renderWorkspace(){
  if(!revision){panel.append(empty(lastError||'저장소 연결이 필요합니다.'),btn('다시 연결',load,'primary'));return}
  if(page==='dashboard')dashboard();
  if(page==='projects')projectPage();
+ if(page==='factory'&&factoryMode())factoryPage();
  if(page==='calendar')calendar();
  if(page==='purchase'&&!viewing())purchasePage();
  if(page==='field')fieldPage()
@@ -465,7 +703,9 @@ function deliveryRegion(address){
  return region;
 }
 function dashboard(){
- section('종합 현황판',[btn('새 프로젝트',()=>projectDialog(), 'primary'),btn('데이터 백업',()=>fileDownload('통합업무-'+today()+'.json',JSON.stringify(db,null,2)))]);
+ const actions=[btn('새 프로젝트',()=>projectDialog(), 'primary'),btn('데이터 백업',()=>fileDownload('통합업무-'+today()+'.json',JSON.stringify(db,null,2)))];
+ if(companyRole()==='owner')actions.push(btn('계정 권한',companyAccountDialog));
+ section('종합 현황판',actions);
  const running=db.projects.filter(active),open=running.flatMap(p=>p.children.filter(c=>!completed(c))),late=running.filter(p=>!p.planned&&unshipped(p)&&diff(p.due)!==null&&diff(p.due)<0),soon=running.filter(p=>!p.planned&&unshipped(p)&&diff(p.due)!==null&&diff(p.due)>=0&&diff(p.due)<=7);
  const uncertain=running.filter(uncertainDue);
  const metrics=e('div',undefined,'ws-metrics');
@@ -493,7 +733,7 @@ function dashboard(){
   panel.append(review);
  }
  panel.append(e('h2','납기·진행 현황'));
- const rows=sorted(running).flatMap(p=>p.children.filter(c=>!completed(c)).map(c=>[childLabel(p,c),p.customer,c.product+' × '+(c.qty??'미정'),pill(p.planned?'예정':validDate(p.due)?'확정':'미정',p.planned||!validDate(p.due)?'warn':'good'),formatDate(p),deliveryRegion(p.address),c.dates.ship?'출고 완료':pill(dd(p.due),(!p.planned&&diff(p.due)!==null&&diff(p.due)<=0)?'danger':''),progressCell(c,p),btn('보기',()=>projectDialog(p))]));
+ const rows=sorted(running).flatMap(p=>p.children.filter(c=>!completed(c)).map(c=>[childLabel(p,c),p.customer,c.product+' × '+(c.qty??'미정'),pill(p.planned?'예정':validDate(p.due)?'확정':'미정',p.planned||!validDate(p.due)?'warn':'good'),formatDate(p),deliveryRegion(p.address),c.dates.ship?'출고 완료':pill(dd(p.due),(!p.planned&&diff(p.due)!==null&&diff(p.due)<=0)?'danger':''),progressWithProcess(c,p),btn('보기',()=>projectDialog(p))]));
  panel.append(rows.length?table(['프로젝트','고객사','제품','구분','납기일','납기처','D-Day','진행',''],rows):empty('등록된 진행 프로젝트가 없습니다.'));
 
 }
@@ -529,6 +769,8 @@ function projectMobileSummary(p,children){
   if(nextOnly)product.append(e('span',nextProjectCheck(p,c)));
   else if(!completed(c))product.append(e('span','다음 확인 · '+nextProjectCheck(p,c),'ws-project-next'));
   if(c.dispatch)product.append(e('span','출고 형태 · '+c.dispatch));
+  const process=processSummaryBtn(p,c);
+  if(process)product.append(process);
   list.append(product);
  }
  return list;
@@ -543,7 +785,7 @@ function projectPage(){
   const children=p.children.filter(c=>p.cancelled||completed(c)===history);
   card.append(head,projectMobileSummary(p,children));
   const stagesTable=table(['제품번호','품목 / 규격','수량','생산요청서','발주','제작','도장','출고 형태','포장','출고','설치','상태'],
-  children.map(c=>[childLabel(p,c),c.product+(c.spec?' / '+c.spec:''),c.qty,...productionColumns.map(([k])=>p.cancelled?'—':k==='purchase'?projectPurchaseBadge(p,c):k==='dispatch'?btn(dispatchName(c),()=>dispatchDialog(p,c),c.dispatch?'ws-pill good':'ws-pill warn'):k==='paint'&&paintStatus(c)==='unknown'?btn('미확인',()=>projectDialog(p),'ws-pill warn'):!applicable(c,k)?'—':btn((c.dates[k]||'미완료')+(k==='paint'?' · '+paintColorLabel(c):''),()=>stageDialog(p,c,k),c.dates[k]?'ws-pill good':'')),p.cancelled?pill('수주 취소','danger'):progressCell(c,p)]));
+   children.map(c=>[childLabel(p,c),c.product+(c.spec?' / '+c.spec:''),c.qty,...productionColumns.map(([k])=>p.cancelled?'—':k==='purchase'?projectPurchaseBadge(p,c):k==='dispatch'?btn(dispatchName(c),()=>dispatchDialog(p,c),c.dispatch?'ws-pill good':'ws-pill warn'):k==='paint'&&paintStatus(c)==='unknown'?btn('미확인',()=>projectDialog(p),'ws-pill warn'):!applicable(c,k)?'—':btn((c.dates[k]||'미완료')+(k==='paint'?' · '+paintColorLabel(c):''),()=>stageDialog(p,c,k),c.dates[k]?'ws-pill good':'')),p.cancelled?pill('수주 취소','danger'):progressWithProcess(c,p)]));
   const key=card.dataset.projectAnchor;
   const toggle=btn('공정 상세 펼치기',()=>{
    if(expandedProjectStages.has(key))expandedProjectStages.delete(key);else expandedProjectStages.add(key);
@@ -790,7 +1032,7 @@ function fieldPage(){
  from.max=through.max=cutoff;
  const count=e('p');count.setAttribute('aria-live','polite');
  settings.append(dates,count);panel.append(settings);
- const printed=window.publicStaff?'인쇄 이력은 로그인 후 확인할 수 있습니다.':lastFieldPrint?'마지막 인쇄 창 종료: '+changedAtText(lastFieldPrint.printed_at)+' · '+(lastFieldPrint.printed_by===workspaceOwner?'관리자':'직원 계정'):printLogError?'마지막 인쇄 기록을 불러오지 못했습니다.':printLogLoaded?'아직 인쇄 기록이 없습니다.':'마지막 인쇄 기록 확인 중…';
+ const printed=factoryMode()?'인쇄 이력은 사무실에서 관리합니다.':window.publicStaff?'인쇄 이력은 로그인 후 확인할 수 있습니다.':lastFieldPrint?'마지막 인쇄 창 종료: '+changedAtText(lastFieldPrint.printed_at)+' · '+(lastFieldPrint.printed_by===workspaceOwner?'관리자':'직원 계정'):printLogError?'마지막 인쇄 기록을 불러오지 못했습니다.':printLogLoaded?'아직 인쇄 기록이 없습니다.':'마지막 인쇄 기록 확인 중…';
  row(printed+' · 브라우저는 실제 출력과 취소를 구분하지 못합니다.','ws-print-status ws-no-print');
  if(!printLogLoaded)loadLastFieldPrint();
  panel.append(e('style',`
@@ -1104,6 +1346,11 @@ function reviewDialog(){
  },'검토 기록 저장')
 }
 setInterval(()=>{if(viewing()&&!document.hidden&&!popup&&!busy&&!loading)load()},60000);
-setInterval(()=>{if(!['field','projects','dashboard'].includes(page)&&!popup&&!loading&&revision)render()},60000);
+setInterval(async()=>{
+ if(!processAccess()||!session||document.hidden||popup||busy||loading||processSaving
+    ||!['factory','projects','dashboard'].includes(page))return;
+ if(await readProcessState())render();
+},15000);
+setInterval(()=>{if(!['field','projects','dashboard','factory'].includes(page)&&!popup&&!loading&&revision)render()},60000);
 window.addEventListener('beforeunload',ev=>{if(loading){ev.preventDefault();ev.returnValue=''}});
 })();
