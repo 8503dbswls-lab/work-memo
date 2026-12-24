@@ -8,11 +8,25 @@
 .qt-receipt-stamp time { font-weight:700; white-space:nowrap; font-variant-numeric:tabular-nums; }
 .qt-dialog input,.qt-dialog select,.qt-dialog textarea { font-size:1rem; }
 .qt-list,.qt-places,.qt-items { display:grid; gap:12px; }
+.qt-places { grid-template-columns:minmax(0,1fr); }
+.qt-location-bar { display:flex; align-items:flex-start; gap:6px; min-width:0; }
+.qt-location-tabs { display:flex; flex:1 1 0; min-width:0; gap:5px; overflow-x:auto; padding:2px; scrollbar-width:thin; }
+.qt-location-tab {
+  flex:none; max-width:min(68vw,260px); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  min-height:44px; padding:6px 9px; border:1px solid #b6cac4; font-weight:650;
+}
+.qt-location-tab[aria-selected=true] { background:#14675c; border-color:#14675c; color:#fff; }
+.qt-location-add { flex:none; min-height:44px; margin-top:2px; padding:6px 8px; font-size:.88rem; }
+.qt-location-panel { min-width:0; }
 .qt-list-record,.qt-heading { display:flex; align-items:center; justify-content:space-between; gap:10px; }
 .qt-list-record { padding:14px; margin:0; background:#fff; border:1px solid #d7e4e1; border-radius:11px; }
+.qt-list-record > div { min-width:0; }
 .qt-list-record h3,.qt-place h3,.qt-item h4 { margin:0; font-size:1.08rem; }
 .qt-list-record small,.qt-doc-meta small { color:#526b65; font-variant-numeric:tabular-nums; }
 .qt-list-record button { flex:none; font-size:.9rem; border:1px solid #c7d8d4; padding:7px 9px; }
+.qt-list-summary { display:grid; grid-template-columns:max-content minmax(0,1fr); gap:3px 8px; margin:6px 0 8px; }
+.qt-list-summary dt { font-weight:650; color:#31534b; }
+.qt-list-summary dd { margin:0; overflow-wrap:anywhere; }
 .qt-place,.qt-item,.qt-document-place,.qt-request,.qt-request-form {
   border:1px solid #d7e4e1; border-radius:10px; padding:12px; margin:8px 0; background:#fff;
 }
@@ -25,6 +39,11 @@
 .qt-calendar summary { padding:8px 10px; border:1px solid #bccfca; border-radius:8px; background:#fff; font-weight:650; }
 .qt-calendar-body { padding:8px; background:#fff; border:1px solid #d7e4e1; }
 .qt-calendar-head { display:flex; align-items:center; justify-content:space-between; margin:2px 0 8px; }
+.qt-calendar-mode,.qt-calendar-periods { display:flex; flex-wrap:wrap; gap:6px; margin:0 0 8px; }
+.qt-calendar-mode button,.qt-calendar-periods button { min-height:44px; padding:5px 8px; font-size:.92rem; }
+.qt-calendar-mode button[aria-pressed=true],.qt-calendar-periods button[aria-pressed=true] {
+  background:#14675c; border-color:#14675c; color:#fff;
+}
 .qt-calendar-head button { min-width:38px; padding:2px 7px; font-size:1.2rem; }
 .qt-calendar-grid { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:2px; }
 .qt-weekday { text-align:center; font-size:.8rem; color:#4f6861; }

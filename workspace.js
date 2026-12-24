@@ -701,7 +701,7 @@ function navigate(next){
 }
 function addQuoteTab(){
  if(!quoteAccess()||nav.querySelector('[data-page="quotes"]'))return;
- const button=btn(companyRole()==='representative'?'견적 체크':'견적요청서',()=>navigate('quotes'));
+ const button=btn('견적요청서',()=>navigate('quotes'));
  button.dataset.page='quotes';
  nav.append(button);
 }
@@ -709,7 +709,7 @@ window.openOfficeView=()=>{addQuoteTab();return navigate('dashboard');};
 window.openQuoteView=()=>{
  if(companyRole()!=='representative')return;
  nav.replaceChildren();
- addQuoteTab();
+ nav.hidden=true;
  return navigate('quotes');
 };
 for(const [key,label] of tabs){

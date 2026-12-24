@@ -30,6 +30,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
  const filterSizes=['610×610×150','610×742×150','610×762×150','610×1220×150'].map(size=>[size,size]);
  const damperSizes=[['Ø200','Ø200'],['Ø250','Ø250']];
  const meshMaterials=[['SUS','SUS'],['STEEL','스틸']];
+ const deliveryParts=[['early','초'],['middle','중순'],['late','말']];
  const orderStatuses=[['confirmed','발주 확정'],['held','보류'],['discarded','폐기'],['pending','검토 중']];
  const decisionLabels={confirm:'발주 확정',hold:'보류',discard:'폐기',reopen:'검토로 되돌리기'};
  const label=(entries,value)=>entries.find(([key])=>key===value)?.[1]||'';
@@ -45,16 +46,27 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
  const addressText=p=>[p.province,p.city].filter(Boolean).join(' ');
  const placeName=(p,i)=>p.site_name||addressText(p)||('납품 장소 '+(i+1));
  const itemName=i=>i.name||label(kinds,i.kind)||'품목 미입력';
- const dueText=p=>p.due?p.due+(p.due_planned?' (예정)':''):'미정';
  const canCall=async(path,body)=>{await token();return request(path,body);};
  const dialogActive=node=>node.isConnected&&node.open;
  const orderBadge=(state,suffix='')=>e('span',label(orderStatuses,state)+suffix,'qt-order-badge qt-order-'+state);
  let pageRoot=null, pageVersion=0, list=[], pageSize=40, listFilter='all';
 
  function quoteQuery(){
-  const query=quotePath+'?select=id,quote_number,company_name,location_count,entry_source,received_at,'+orderRelation;
+  const query=quotePath+'?select=id,quote_number,company_name,location_count,entry_source,received_at,workmemo_quote_summary,'+orderRelation;
   if(listFilter==='all')return query;
   return query+',matching:workmemo_quote_location_orders!inner(status)&matching.status=eq.'+listFilter;
+ }
+
+ function dueWindowText(period){
+  const part=label(deliveryParts,period?.part);
+  if(!part||!/^\d{4}-(0[1-9]|1[0-2])$/.test(period.month))return '';
+  const [year,month]=period.month.split('-');
+  return year+'년 '+Number(month)+'월 '+part;
+ }
+ function dueText(place){
+  if(place.due)return place.due+(place.due_planned?' (예정)':'');
+  const period=dueWindowText(place.due_window);
+  return period?period+' (예정)':'미정';
  }
 
  function localDateTime(value=new Date()){
@@ -199,19 +211,53 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
  function duePicker(parent,place){
   const box=e('div',undefined,'qt-due');
   const details=e('details',undefined,'qt-calendar'),summary=e('summary'),calendar=e('div',undefined,'qt-calendar-body');
-  let month=(place.due||today()).slice(0,7);
-  function updateSummary(){summary.textContent=place.due?'납기일 '+place.due:'납기일 선택';}
+  let mode=!place.due&&dueWindowText(place.due_window)?'window':'date';
+  let month=(place.due||(mode==='window'?place.due_window.month:today())).slice(0,7);
+  const choices=e('div',undefined,'qt-calendar-mode'),heading=e('strong'),body=e('div');
+  for(const [value,title] of [['date','날짜 지정'],['window','월·시기 선택']]){
+   const button=btn(title,()=>{mode=value;draw();});
+   button.dataset.mode=value;
+   choices.append(button);
+  }
+  const previous=btn('‹',()=>move(-1)),next=btn('›',()=>move(1));
+  previous.setAttribute('aria-label','이전 달');next.setAttribute('aria-label','다음 달');
+  calendar.append(choices,append(e('div',undefined,'qt-calendar-head'),previous,heading,next),body);
+  const planned=input(box,'예정',place.due_planned,'checkbox');
+  function updateSummary(){
+   const approximate=!place.due&&Boolean(dueWindowText(place.due_window));
+   summary.textContent=place.due||approximate?'납기일 '+dueText(place):'납기일 선택';
+   planned.disabled=!place.due;
+   planned.checked=Boolean(place.due&&place.due_planned);
+   planned.parentElement.hidden=approximate;
+  }
+  function finish(){
+   updateSummary();
+   details.open=false;
+   summary.focus();
+  }
   function move(step){
    const [year,n]=month.split('-').map(Number);
    month=new Date(Date.UTC(year,n-1+step,1)).toISOString().slice(0,7);
    draw();
   }
   function draw(){
-   calendar.replaceChildren();
-   const [year,n]=month.split('-').map(Number),heading=e('strong',year+'년 '+n+'월');
-   const previous=btn('‹',()=>move(-1)),next=btn('›',()=>move(1));
-   previous.setAttribute('aria-label','이전 달');next.setAttribute('aria-label','다음 달');
-   calendar.append(append(e('div',undefined,'qt-calendar-head'),previous,heading,next));
+   body.replaceChildren();
+   const [year,n]=month.split('-').map(Number);
+   heading.textContent=year+'년 '+n+'월';
+   for(const button of choices.children)button.setAttribute('aria-pressed',String(button.dataset.mode===mode));
+   if(mode==='window'){
+    const periods=e('div',undefined,'qt-calendar-periods');
+    for(const [part,title] of deliveryParts){
+     const button=btn(n+'월 '+title,()=>{
+      place.due='';place.due_planned=false;place.due_window={month,part};
+      finish();
+     });
+     button.setAttribute('aria-pressed',String(!place.due&&place.due_window?.month===month&&place.due_window.part===part));
+     periods.append(button);
+    }
+    body.append(periods);
+    return;
+   }
    const grid=e('div',undefined,'qt-calendar-grid');
    for(const day of ['일','월','화','수','목','금','토'])grid.append(e('span',day,'qt-weekday'));
    const first=new Date(Date.UTC(year,n-1,1)).getUTCDay(),last=new Date(Date.UTC(year,n,0)).getUTCDate();
@@ -221,10 +267,8 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
     const date=month+'-'+String(i).padStart(2,'0'),isToday=date===todayDate;
     const day=btn(String(i),()=>{
      place.due=date;
-     updateSummary();
-     planned.disabled=false;
-     details.open=false;
-     summary.focus();
+     delete place.due_window;
+     finish();
     },'qt-day'+(isToday?' qt-today':''));
     if(isToday)day.append(e('small','오늘'));
     day.setAttribute('aria-label',date+(isToday?' 오늘':''));
@@ -232,17 +276,15 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
     day.setAttribute('aria-pressed',String(date===place.due));
     grid.append(day);
    }
-   calendar.append(grid);
+   body.append(grid);
   }
   details.ontoggle=()=>{if(details.open)draw();};
   details.append(summary,calendar);
-  const planned=input(box,'예정',place.due_planned,'checkbox');
-  planned.disabled=!place.due;
-  planned.onchange=()=>{place.due_planned=planned.checked;};
+  planned.onchange=()=>{place.due_planned=planned.checked;updateSummary();};
   const clear=btn('날짜 미정',()=>{
    place.due='';place.due_planned=false;
-   planned.checked=false;planned.disabled=true;
-   updateSummary();details.open=false;
+   delete place.due_window;
+   finish();
   },'qt-clear');
   box.prepend(details);
   box.append(clear);
@@ -350,32 +392,84 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
   parent.append(card);
  }
 
+ function locationPanels(root,places,render,{initial,add,onSelect,focus=false}={}){
+  root.replaceChildren();
+  if(!add&&places.length===1){render(root,places[0],0);return;}
+  const tabs=e('div',undefined,'qt-location-tabs'),entries=[];
+  tabs.setAttribute('role','tablist');tabs.setAttribute('aria-label','납품 장소');
+  const bar=append(e('div',undefined,'qt-location-bar'),tabs);
+  if(add)bar.append(btn('＋ 납품 장소 추가',add,'qt-location-add'));
+  root.append(bar);
+  function select(id,moveFocus=false){
+   const current=entries.find(entry=>entry.id===id);
+   if(!current)return;
+   for(const entry of entries){
+    const active=entry===current;
+    entry.panel.hidden=!active;
+    entry.button.setAttribute('aria-selected',String(active));
+    entry.button.tabIndex=active?0:-1;
+   }
+   if(moveFocus){
+    current.button.focus({preventScroll:true});
+    current.button.scrollIntoView({block:'nearest',inline:'nearest'});
+   }
+   onSelect?.(id);
+  }
+  places.forEach((place,index)=>{
+   const id='qt-location-'+place.id;
+   const panel=e('section',undefined,'qt-location-panel'),button=btn('',()=>select(place.id),'qt-location-tab');
+   button.id=id+'-tab';button.setAttribute('role','tab');button.setAttribute('aria-controls',id);
+   panel.id=id;panel.dataset.locationId=place.id;panel.setAttribute('role','tabpanel');
+   panel.setAttribute('aria-labelledby',button.id);
+   function caption(){
+    const site=clean(place.site_name)||addressText(place);
+    const title='장소 '+(index+1)+(site?' · '+site:'');
+    button.textContent=title;button.title=title;
+   }
+   button.onkeydown=event=>{
+    const next={ArrowLeft:(index+places.length-1)%places.length,ArrowRight:(index+1)%places.length,
+     Home:0,End:places.length-1}[event.key];
+    if(next===undefined)return;
+    event.preventDefault();
+    select(places[next].id,true);
+   };
+   caption();panel.addEventListener('input',caption);panel.addEventListener('change',caption);
+   render(panel,place,index);
+   entries.push({id:place.id,panel,button});
+   tabs.append(button);root.append(panel);
+  });
+  select(entries.some(entry=>entry.id===initial)?initial:entries[0].id,focus);
+  return select;
+ }
+
  function draftError(draft){
-  if(!draft.company_id&&!clean(draft.company_name))return '업체를 선택하거나 직접 입력해 주세요.';
-  if(!draft.received||Number.isNaN(Date.parse(draft.received+':00+09:00')))return '견적 접수 날짜와 시간을 확인해 주세요.';
-  if(draft.paper&&!clean(draft.proxy_name))return '대리자명을 입력해 주세요.';
+  if(!draft.company_id&&!clean(draft.company_name))return {message:'업체를 선택하거나 직접 입력해 주세요.'};
+  if(!draft.received||Number.isNaN(Date.parse(draft.received+':00+09:00')))return {message:'견적 접수 날짜와 시간을 확인해 주세요.'};
+  if(draft.paper&&!clean(draft.proxy_name))return {message:'대리자명을 입력해 주세요.'};
   for(const [pi,p] of draft.locations.entries()){
    if(draft.frozen.has(p.id))continue;
+   const error=message=>({message:'납품 장소 '+(pi+1)+' · '+message,locationId:p.id});
    const completeAddress=p.province&&(p.city||cityOnly.has(p.province));
-   if(!completeAddress&&!clean(p.site_name))return '납품 장소 '+(pi+1)+'의 시·군·구 또는 현장명을 입력해 주세요.';
-   if(p.due&&!validDate(p.due))return '납품 장소 '+(pi+1)+'의 납기일을 확인해 주세요.';
+   if(!completeAddress&&!clean(p.site_name))return error('시·군·구 또는 현장명을 입력해 주세요.');
+   if(p.due&&!validDate(p.due))return error('납기일을 확인해 주세요.');
+   if(!p.due&&p.due_window&&!dueWindowText(p.due_window))return error('납기 월과 시기를 확인해 주세요.');
    for(const [ii,i] of p.items.entries()){
-    const where='납품 장소 '+(pi+1)+' · 품목 '+(ii+1)+'의 ';
-    if(!i.kind)return where+'품목 종류를 선택해 주세요.';
-    if(i.kind==='other'&&!clean(i.name))return where+'품목명을 입력해 주세요.';
-    if(clean(i.qty)&&(!/^[1-9]\d{0,8}$/.test(clean(i.qty))))return where+'수량은 1 이상의 정수로 입력해 주세요.';
-    if(i.material==='steel'&&i.paint_color==='custom'&&!clean(i.custom_color))return where+'지정 색상을 입력해 주세요.';
+    const productError=message=>error('품목 '+(ii+1)+'의 '+message);
+    if(!i.kind)return productError('품목 종류를 선택해 주세요.');
+    if(i.kind==='other'&&!clean(i.name))return productError('품목명을 입력해 주세요.');
+    if(clean(i.qty)&&(!/^[1-9]\d{0,8}$/.test(clean(i.qty))))return productError('수량은 1 이상의 정수로 입력해 주세요.');
+    if(i.material==='steel'&&i.paint_color==='custom'&&!clean(i.custom_color))return productError('지정 색상을 입력해 주세요.');
     if(i.kind==='hepa_box'&&isSteelMesh(i.detail.mesh_material)&&i.detail.mesh_paint_color==='custom'&&!clean(i.detail.mesh_custom_color))
-     return where+'펀칭망 지정 색상을 입력해 주세요.';
+     return productError('펀칭망 지정 색상을 입력해 주세요.');
    }
   }
-  return '';
+  return null;
  }
 
  function payloadOf(draft){
   const locations=draft.locations.map(p=>draft.frozen.get(p.id)??({
    ...p,site_name:clean(p.site_name),contact_name:clean(p.contact_name),contact_phone:clean(p.contact_phone),
-   note:clean(p.note),due_planned:Boolean(p.due&&p.due_planned),
+   note:clean(p.note),due_planned:Boolean(p.due&&p.due_planned),due_window:p.due?undefined:p.due_window,
    items:p.items.map(i=>{
     const item={...i,name:clean(i.name),qty:clean(i.qty)?Number(i.qty):null,note:clean(i.note)};
     if(item.material!=='steel'){item.paint_color='';item.custom_color='';}
@@ -394,7 +488,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
   return {locations};
  }
 
- async function quoteForm(existing=null){
+ async function quoteForm(existing=null,locationId=null){
   if(!allowed()||(existing&&!representative()))return;
   const receiptTime=existing?.received_at??new Date().toISOString();
   const initialReceipt=localDateTime(receiptTime);
@@ -451,18 +545,28 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
   if(!paper&&!headerLocked)common.append(receipt);
   if(headerLocked)company.disabled=manualName.disabled=received.disabled=true;
   if(paper)textField(common,'대리자명',draft,'proxy_name',{maxlength:70,placeholder:'종이 체크리스트를 입력한 직원 이름'});
-  function drawPlaces(){
-   placeList.replaceChildren();
-   draft.locations.forEach((place,i)=>{
+  let activeLocation=locationId,selectLocation;
+  function drawPlaces(focus=false){
+   selectLocation=locationPanels(placeList,draft.locations,(panel,place,i)=>{
     const order=orders.get(place.id);
     if(frozen.has(place.id)){
-     documentPlace(placeList,place,i,order.status);
+     documentPlace(panel,place,i,order.status);
      return;
     }
     const remove=draft.locations.length>1&&order?.status!=='held'?()=>{
-     draft.locations=draft.locations.filter(x=>x!==place);drawPlaces();
+     draft.locations=draft.locations.filter(x=>x!==place);
+     activeLocation=draft.locations[Math.min(i,draft.locations.length-1)].id;
+     drawPlaces(true);
     }:null;
-    placeFields(placeList,place,i,remove);
+    placeFields(panel,place,i,remove);
+   },{
+    initial:activeLocation,focus,onSelect:id=>{activeLocation=id;},
+    add:()=>{
+     const place=freshPlace();
+     draft.locations.push(place);
+     activeLocation=place.id;
+     drawPlaces(true);
+    }
    });
   }
   drawPlaces();
@@ -470,12 +574,17 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
    if(save.disabled)return;
    const invalidOccupant=d.querySelector('.qt-occupant-entry:invalid');
    if(invalidOccupant){
+    selectLocation(invalidOccupant.closest('.qt-location-panel')?.dataset.locationId);
     invalidOccupant.closest('details').open=true;
     invalidOccupant.reportValidity();
     return;
    }
    const invalid=draftError(draft);
-   if(invalid){message.textContent=invalid;return;}
+   if(invalid){
+    selectLocation(invalid.locationId,Boolean(invalid.locationId));
+    message.textContent=invalid.message;
+    return;
+   }
    save.disabled=true;
    message.textContent='견적요청서를 저장하는 중…';
    try{
@@ -485,7 +594,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
      p_proxy_name:draft.proxy_name,p_data:payloadOf(draft)
     });
     if(result.result==='saved'){
-     if(dialogActive(d))await quoteDocument(result.id);
+     if(dialogActive(d))await quoteDocument(result.id,activeLocation);
      if(pageRoot?.isConnected)await readList();
     }else{
      message.textContent=result.result==='conflict'?'다른 화면에서 먼저 저장했습니다. 입력 내용을 확인한 뒤 목록에서 다시 열어 주세요.':
@@ -495,9 +604,9 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
    finally{save.disabled=false;}
   },'primary');
   message.textContent='';
-  d.append(common,placeList,btn('＋ 납품 장소 추가',()=>{draft.locations.push(freshPlace());drawPlaces();}),
+  d.append(common,placeList,
    append(e('div',undefined,'qt-save-bar'),
-    append(e('div',undefined,'ws-actions'),save,btn('취소',()=>existing?quoteDocument(existing.id):d.close())),
+    append(e('div',undefined,'ws-actions'),save,btn('취소',()=>existing?quoteDocument(existing.id,activeLocation):d.close())),
     message));
  }
 
@@ -569,7 +678,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
    message.textContent='';
   }catch{message.textContent='생산요청서 초안을 불러오지 못했습니다.';}
   d.append(append(e('div',undefined,'qt-actions ws-actions'),
-   btn('견적요청서로 돌아가기',()=>quoteDocument(id)),btn('닫기',()=>d.close())));
+   btn('견적요청서로 돌아가기',()=>quoteDocument(id,locationId)),btn('닫기',()=>d.close())));
  }
 
  function decideLocation(quote,place,index,order,action){
@@ -580,7 +689,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
   if(action==='confirm')d.append(e('p','이 납품 장소에 프로젝트 번호를 부여하고 생산요청서 초안을 만듭니다.'));
   if(action==='discard')d.append(e('p','선택한 납품 장소를 폐기 이력에 보관합니다.'));
   textField(d,'메모 (선택)',draft,'note',{type:'textarea',maxlength:500});
-  const back=btn('견적요청서로 돌아가기',()=>quoteDocument(quote.id));
+  const back=btn('견적요청서로 돌아가기',()=>quoteDocument(quote.id,place.id));
   const save=btn(action==='confirm'?'확정하고 초안 만들기':'저장',async()=>{
    if(save.disabled)return;
    save.disabled=back.disabled=true;
@@ -593,7 +702,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
     if(result.result==='saved'){
      if(dialogActive(d)){
       if(action==='confirm')await draftDocument(quote.id,place.id);
-      else await quoteDocument(quote.id);
+      else await quoteDocument(quote.id,place.id);
      }
      await readList();
     }else if(['conflict','invalid_transition','not_found'].includes(result.result)){
@@ -668,7 +777,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
   parent.append(box);
  }
 
- async function quoteDocument(id){
+ async function quoteDocument(id,locationId=null){
   if(!allowed())return;
   const d=dialog('견적요청서');d.classList.add('qt-dialog','qt-document');
   const wrapper=e('div',undefined,'qt-document-sheet'),message=status('견적요청서를 불러오는 중…');
@@ -691,12 +800,15 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
     meta.append(e('p','최종 수정 '+changedAtText(quote.updated_at)));
    wrapper.append(meta);
    const orders=new Map((quote.orders||[]).map(order=>[order.location_id,order]));
-   quote.payload.locations.forEach((p,i)=>{
-    const order=orders.get(p.id),card=documentPlace(wrapper,p,i,order?.status||'pending');
+   const locationView=e('div',undefined,'qt-places');
+   let activeLocation=locationId??quote.payload.locations[0].id;
+   wrapper.append(locationView);
+   locationPanels(locationView,quote.payload.locations,(panel,p,i)=>{
+    const order=orders.get(p.id),card=documentPlace(panel,p,i,order?.status||'pending');
     locationOrderActions(card,quote,p,i,order);
-   });
+   },{initial:activeLocation,onSelect:id=>{activeLocation=id;}});
    if(events.length)wrapper.append(orderHistory(events));
-   const revisions=e('div',undefined,'qt-requests'),reload=()=>dialogActive(d)?quoteDocument(id):Promise.resolve();
+   const revisions=e('div',undefined,'qt-requests'),reload=()=>dialogActive(d)?quoteDocument(id,activeLocation):Promise.resolve();
    revisions.append(e('h3','보완 요청'));
    if(!requests.length)revisions.append(e('p','등록된 보완 요청이 없습니다.'));
    for(const r of requests){
@@ -719,7 +831,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
    wrapper.append(revisions);
    if(office())requestForm(revisions,quote,reload);
    const actions=e('div',undefined,'qt-actions ws-actions');
-   if(representative())actions.append(btn('체크리스트 수정',()=>quoteForm(quote),'primary'));
+   if(representative())actions.append(btn('체크리스트 수정',()=>quoteForm(quote,activeLocation),'primary'));
    actions.append(btn('닫기',()=>d.close()));
    wrapper.append(actions);
    message.textContent='';
@@ -765,6 +877,16 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
    const card=e('article',undefined,'qt-list-record');
    const info=append(e('div'),e('small',quote.quote_number),e('h3',quote.company_name),
     e('p',changedAtText(quote.received_at)+' · 납품 장소 '+quote.location_count+'곳'+(quote.entry_source==='paper'?' · 종이 대리 입력':'')));
+   const preview=quote.workmemo_quote_summary;
+   if(preview){
+    const summary=e('dl',undefined,'qt-list-summary');
+    const placeCount=quote.location_count-preview.places.length;
+    const itemCount=preview.item_count-preview.items.length;
+    for(const [title,values,remaining,unit] of [
+     ['납품처',preview.places,placeCount,'곳'],['품목',preview.items,itemCount,'종']
+    ])if(values.length)summary.append(e('dt',title),e('dd',values.join(' · ')+(remaining>0?' 외 '+remaining+unit:'')));
+    info.append(summary);
+   }
    const counts={confirmed:0,held:0,discarded:0,pending:quote.location_count};
    for(const order of quote.orders||[])if(['confirmed','held','discarded'].includes(order.status)){
     counts[order.status]++;counts.pending--;
