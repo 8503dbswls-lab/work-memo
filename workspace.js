@@ -36,7 +36,7 @@ const processStatePath='/rest/v1/workmemo_process_state';
 const publicProcessStatePath='/rest/v1/rpc/workmemo_public_department_process_state';
 const processEventPath='/rest/v1/workmemo_process_events';
 let processState=new Map(),processStateSignature='',processAvailable=false,processFetch=null,processSaving=false;
-let factorySelection='',processFeedback=null,processDepartment='';
+let factorySelection='',factoryQuery='',processFeedback=null,processDepartment='';
 const clone = x => structuredClone(x);
 const e = (tag, txt, cls) => {const node=document.createElement(tag);if(txt!==undefined)node.textContent=String(txt);if(cls)node.className=cls;return node};
 const append=(p,...children)=>{p.append(...children);return p};
@@ -392,7 +392,7 @@ function table(headers,rows,cls=''){
  const body=e('tbody');for(const row of rows){const r=e('tr');if(row.groupStart)r.className='ws-group-start';const values=row.cells||row;for(const [index,val] of values.entries()){const td=e('td');td.dataset.label=headers[index]||'';if(val instanceof Node)td.append(val);else td.textContent=val??'—';r.append(td)}body.append(r)}t.append(body);return append(e('div',undefined,'ws-tablewrap'),t)
 }
 const empty=t=>e('div',t,'ws-empty');
-function section(title,actions=[]){const top=e('div',undefined,'ws-top');top.append(e('h1',title),append(e('div',undefined,'ws-actions'),...actions));panel.append(top)}
+function section(title,actions=[]){const top=e('div',undefined,'ws-top');top.append(e('h1',title),append(e('div',undefined,'ws-actions'),...actions));panel.append(top);return top}
 function row(msg,cls=''){panel.append(e('p',msg,cls))}
 function fileDownload(name,value,type='application/json'){const url=URL.createObjectURL(new Blob([value],{type}));const a=e('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),5000)}
 const csvCell=v=>'"'+String(v??'').replace(/^[=+\-@\t\r]/,"'$&").replaceAll('"','""')+'"';
@@ -592,26 +592,88 @@ function processDialog(p,c){
  redraw();
 }
 
+const factoryDue=p=>'납기 '+formatDate(p)+(p.planned?' · 예정':'');
+const factoryQuantity=c=>'수량 '+(c.qty??'미정');
+const factorySearchKey=value=>String(value??'').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
+
+function factoryCatalog(screen,groups){
+ const search=input(screen,'제품 찾기',factoryQuery,'search',{placeholder:'업체명 · 지역 · 품목 · 제품번호'});
+ search.id='mfg-search';
+ search.parentElement.className='mfg-search';
+ const catalog=e('div',undefined,'mfg-catalog');
+ const noResults=empty('검색 조건에 맞는 제품이 없습니다.');
+ noResults.setAttribute('role','status');
+ screen.append(catalog,noResults);
+ function showMatches(){
+  const terms=factoryQuery.trim().split(/\s+/).map(factorySearchKey).filter(Boolean);
+  const cards=[];
+  for(const {p,products} of groups){
+   const customer=projectCustomerLabel(p);
+   const matches=products.filter(({c})=>{
+    if(!terms.length)return true;
+    const text=[customer,childLabel(p,c),c.product,c.spec].map(factorySearchKey).join(' ');
+    return terms.every(term=>text.includes(term));
+   });
+   if(!matches.length)continue;
+   const heading=e('h2',customer);
+   heading.id='mfg-project-'+cards.length;
+   const header=append(e('div',undefined,'mfg-project-head'),heading,e('p',factoryDue(p)));
+   const card=append(e('section',undefined,'mfg-project'),header);
+   card.setAttribute('aria-labelledby',heading.id);
+   for(const {c,key} of matches){
+    const pick=btn('',()=>{
+     factorySelection=key;
+     processFeedback=null;
+     render();
+     window.scrollTo({top:0,behavior:'instant'});
+     panel.querySelector('.mfg-selection-title')?.focus({preventScroll:true});
+    },'mfg-product-choice');
+    pick.dataset.product=key;
+    pick.append(e('strong',c.product||'품목 미입력','mfg-product-name'),e('span',factoryQuantity(c),'mfg-product-qty'));
+    if(c.spec)pick.append(e('span',c.spec,'mfg-product-spec'));
+    pick.append(e('span',childLabel(p,c),'mfg-product-code'));
+    card.append(pick);
+   }
+   cards.push(card);
+  }
+  catalog.replaceChildren(...cards);
+  noResults.hidden=cards.length>0;
+ }
+ search.oninput=()=>{factoryQuery=search.value;showMatches()};
+ showMatches();
+}
+
 function factoryPage(){
- section('현황 수정');
- const products=sorted(db.projects).flatMap(p=>p.children.filter(c=>factoryTargets(p,c)).map(c=>({p,c,key:productKey(p,c)})));
- if(!products.length){panel.append(empty('생산요청서가 완료된 미출고 제품이 없습니다.'));return;}
- panel.append(departmentPicker());
- const entry=products.find(x=>x.key===factorySelection);
- const select=input(panel,'제조 상태를 바꿀 제품',entry?.key||'','text',{choices:[
-  {value:'',label:'제품 선택'},
-  ...products.map(({p,c,key})=>({value:key,label:childLabel(p,c)+deliveryRegionTag(p.address)+' · '+c.product+' · '+(p.customer||'')+' · '+formatDate(p)}))
- ]});
- select.className='mfg-product-pick';
- select.onchange=()=>{factorySelection=select.value;processFeedback=null;render();};
- if(!entry)return;
- const {p,c}=entry,card=e('section',undefined,'ws-card mfg-card'),regionTag=deliveryRegionTag(p.address);
- card.append(e('h2',childLabel(p,c)+regionTag+' · '+c.product),
-  e('p',formatDate(p)+(regionTag?'':' · 납기처 미정')+' · 수량 '+(c.qty??'미정')));
- if(c.spec)card.append(e('p',c.spec));
+ const groups=sorted(db.projects).map(p=>({p,products:p.children.filter(c=>factoryTargets(p,c))
+  .map(c=>({p,c,key:productKey(p,c)}))})).filter(({products})=>products.length);
+ const entry=groups.flatMap(({products})=>products).find(({key})=>key===factorySelection);
+ if(!entry)factorySelection='';
+ const actions=[];
+ if(entry){
+  const back=btn('← 제품 목록',()=>{
+   factorySelection='';
+   processFeedback=null;
+   render();
+   const previous=[...panel.querySelectorAll('.mfg-product-choice')].find(item=>item.dataset.product===entry.key);
+   (previous||panel.querySelector('#mfg-search'))?.focus();
+  },'mfg-return');
+  back.disabled=processSaving;
+  actions.push(back);
+ }
+ section('현황 수정',actions).classList.add('mfg-page-head');
+ if(!groups.length){panel.append(empty('생산요청서가 완료된 미출고 제품이 없습니다.'));return;}
+ const screen=e('div',undefined,'mfg-screen');
+ panel.append(screen);
+ if(!entry){factoryCatalog(screen,groups);return;}
+ const {p,c}=entry;
+ const title=e('h2',c.product||'품목 미입력','mfg-selection-title');
+ title.tabIndex=-1;
+ const card=append(e('section',undefined,'ws-card mfg-card'),
+  e('p',projectCustomerLabel(p),'mfg-selected-customer'),title);
+ if(c.spec)card.append(e('p',c.spec,'mfg-product-spec'));
+ card.append(e('p',[childLabel(p,c),factoryQuantity(c),factoryDue(p)].join(' · '),'mfg-selected-details'));
  if(c.note)card.append(e('p',c.note,'mfg-field-note'));
- card.append(processEditor(p,c,render));
- panel.append(card);
+ screen.append(card,departmentPicker(),processEditor(p,c,render));
 }
 
 function companyAccountDialog(){
@@ -712,7 +774,10 @@ function navigate(next){
   if(next==='quotes'){render();return;}
  if(!revision)return load();
  render();
-  if(next==='factory')return load();
+  if(next==='factory'){
+   window.scrollTo({top:0,behavior:'instant'});
+   return load();
+  }
 }
 function addQuoteTab(){
  if(!quoteAccess()||nav.querySelector('[data-page="quotes"]'))return;
@@ -757,7 +822,7 @@ function renderWorkspace(){
   else panel.append(empty('견적 체크 화면을 불러오지 못했습니다. 새로고침해 주세요.'));
   return;
  }
- if(loading){panel.append(empty('동기화 중…'));return}
+ if(loading&&!(page==='factory'&&revision)){panel.append(empty('동기화 중…'));return}
  if(!revision){panel.append(empty(lastError||'저장소 연결이 필요합니다.'),btn('다시 연결',load,'primary'));return}
  if(page==='dashboard')dashboard();
  if(page==='projects')projectPage();
