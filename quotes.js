@@ -64,6 +64,17 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
   }).formatToParts(new Date(value)).map(x=>[x.type,x.value]));
   return parts.year+'-'+parts.month+'-'+parts.day+'T'+parts.hour+':'+parts.minute;
  }
+ function receiptHeading(d,initial){
+  const time=e('time'),stamp=append(e('div',undefined,'qt-receipt-stamp'),e('small','견적 접수 일시'),time);
+  d.prepend(append(e('header',undefined,'qt-receipt-heading'),d.firstElementChild,stamp));
+  function show(value){
+   time.textContent=value?value.replace('T',' '):'미입력';
+   if(value)time.dateTime=value+':00+09:00';
+   else time.removeAttribute('datetime');
+  }
+  show(initial);
+  return show;
+ }
 
  function textField(parent,title,model,key,settings={}){
   const {type='text',placeholder='',maxlength=120}=settings;
@@ -385,8 +396,11 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
 
  async function quoteForm(existing=null){
   if(!allowed()||(existing&&!representative()))return;
+  const receiptTime=existing?.received_at??new Date().toISOString();
+  const initialReceipt=localDateTime(receiptTime);
   const paper=!representative(),d=dialog(existing?'견적 체크리스트 수정':paper?'종이 체크리스트 대리 기록':'새 견적 체크');
   d.classList.add('qt-dialog','qt-form');
+  const showReceipt=receiptHeading(d,initialReceipt);
   const message=status('거래처 목록을 불러오는 중…');
   d.append(message);
   let companies;
@@ -400,7 +414,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
   const draft={
    id:existing?.id||crypto.randomUUID(),rev:existing?.rev||null,paper,proxy_name:'',
    company_id:existing?.company_id||'',company_name:existing?.company_name||'',
-   received:localDateTime(existing?.received_at),locations:existing?structuredClone(existing.payload.locations):[freshPlace()],frozen
+   received:initialReceipt,locations:existing?structuredClone(existing.payload.locations):[freshPlace()],frozen
   };
   for(const place of draft.locations){
    if(frozen.has(place.id))continue;
@@ -431,9 +445,10 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
     }
    });
   common.append(direct);
-  const receipt=paper?common:disclosure('견적 접수 일시');
+  const receipt=paper?common:disclosure('접수 일시 수정');
   const received=textField(receipt,'견적 접수 일시 (한국 시간)',draft,'received',{type:'datetime-local'});
-  if(!paper)common.append(receipt);
+  received.addEventListener('input',()=>showReceipt(received.value));
+  if(!paper&&!headerLocked)common.append(receipt);
   if(headerLocked)company.disabled=manualName.disabled=received.disabled=true;
   if(paper)textField(common,'대리자명',draft,'proxy_name',{maxlength:70,placeholder:'종이 체크리스트를 입력한 직원 이름'});
   function drawPlaces(){
@@ -466,7 +481,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
    try{
     const result=await canCall(rpc+'workmemo_save_quote',{
      p_id:draft.id,p_rev:draft.rev,p_company_id:draft.company_id||null,
-     p_company_name:draft.company_name,p_received_at:headerLocked?existing.received_at:draft.received+':00+09:00',
+     p_company_name:draft.company_name,p_received_at:draft.received===initialReceipt?receiptTime:draft.received+':00+09:00',
      p_proxy_name:draft.proxy_name,p_data:payloadOf(draft)
     });
     if(result.result==='saved'){
@@ -668,8 +683,9 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
    const quote=quotes[0];
    if(!quote)throw Error('Quote not found');
    if(!dialogActive(d))return;
+   receiptHeading(d,localDateTime(quote.received_at));
    const meta=append(e('div',undefined,'qt-doc-meta'),e('small','견적번호 '+quote.quote_number),
-    e('h2',quote.company_name),e('p','견적 접수 '+changedAtText(quote.received_at)),
+    e('h2',quote.company_name),
     e('p',(quote.entry_source==='paper'?'종이 대리 입력 · '+quote.proxy_name+' · ':'저장 · ')+changedAtText(quote.recorded_at)));
    if(quote.updated_at!==quote.recorded_at)
     meta.append(e('p','최종 수정 '+changedAtText(quote.updated_at)));

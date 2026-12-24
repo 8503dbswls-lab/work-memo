@@ -1,5 +1,11 @@
 .qt-dialog { width:min(94vw,920px); max-width:920px; padding:clamp(14px,3vw,26px); }
 .qt-dialog > h1 { font-size:1.4rem; margin-bottom:12px; }
+.qt-receipt-heading { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:start; gap:12px; margin-bottom:12px; }
+.qt-receipt-heading h1 { margin:0; font-size:1.4rem; line-height:1.3; }
+.qt-receipt-stamp { text-align:right; }
+.qt-receipt-stamp small,.qt-receipt-stamp time { display:block; }
+.qt-receipt-stamp small { color:#526b65; }
+.qt-receipt-stamp time { font-weight:700; white-space:nowrap; font-variant-numeric:tabular-nums; }
 .qt-dialog input,.qt-dialog select,.qt-dialog textarea { font-size:1rem; }
 .qt-list,.qt-places,.qt-items { display:grid; gap:12px; }
 .qt-list-record,.qt-heading { display:flex; align-items:center; justify-content:space-between; gap:10px; }
