@@ -8,10 +8,14 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
  const orderPath='/rest/v1/workmemo_quote_location_orders';
  const orderEventPath='/rest/v1/workmemo_quote_order_events';
  const drawingPath='/rest/v1/workmemo_quote_item_drawings';
+ const drawingRequestPath='/rest/v1/workmemo_quote_drawing_requests';
  const photoBucket='workmemo-quote-photos';
  const drawingBucket='workmemo-quote-drawings';
+ const drawingSourceBucket='workmemo-quote-drawing-sources';
  const attachmentLimit=50_000_000;
  const photoTypes={'image/jpeg':'jpg','image/png':'png','image/webp':'webp','image/avif':'avif','image/heic':'heic','image/heif':'heif'};
+ const drawingSourceTypes={...Object.fromEntries(Object.entries(photoTypes).map(([type,ext])=>[ext,type])),
+  pdf:'application/pdf',dwg:'application/octet-stream',dxf:'application/octet-stream'};
  const orderRelation='orders:workmemo_quote_location_orders(location_id,status,project_no,rev)';
  const rpc='/rest/v1/rpc/';
  const office=()=>['owner','office'].includes(role());
@@ -31,7 +35,11 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
  const doorOperation=[['manual','수동'],['auto','자동']];
  const doorStyle=[['swing','여닫이'],['slide','슬라이드']];
  const doorDirection=Array.from({length:10},(_,i)=>[String(i+1),(i+1)+'번']);
- const dimensions=[['outer','외측 치수'],['inner','내측 치수']];
+ const dimensionAxes=[['w','가로 W'],['d','깊이 D'],['h','높이 H']];
+ const dimensions=[['outer','외측 치수',dimensionAxes],['inner','내측 치수',dimensionAxes]];
+ const openingDimensions=['entry','입구 유효치수',[dimensionAxes[0],dimensionAxes[2]]];
+ const dimensionBases=[['outer','외측 기준'],['inner','내측 기준'],['entry','입구 기준']];
+ const dimensionNotes={outer:'장비가 차지하는 전체 크기',inner:'장비 내부에서 실제로 쓸 수 있는 공간',entry:'문을 열었을 때 실제로 통과할 수 있는 폭과 높이'};
  const productQuantities=[1,2,3,4,5,10].map(n=>[String(n),n+'개']);
  const peopleCounts=[1,2,3,4,5,12].map(n=>[String(n),n+'명']);
  const filterSizes=['610×610×150','610×742×150','610×762×150','610×1220×150'].map(size=>[size,size]);
@@ -39,7 +47,8 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
  const meshMaterials=[['SUS','SUS'],['STEEL','스틸']];
  const deliveryParts=[['early','초'],['middle','중순'],['late','말']];
  const orderStatuses=[['confirmed','발주 확정'],['held','보류'],['discarded','폐기'],['pending','검토 중']];
- const drawingStates={review_pending:'대표님 확인 대기',changes_requested:'보완 지시',
+ const drawingDirections=[['match','원본 도면대로 그리기'],['adapt','피엔디 방식으로 바꿔 그리기']];
+ const drawingStates={requested:'검토도면 요청',review_pending:'대표님 확인 대기',changes_requested:'보완 지시',
   send_requested:'사무실 전송 대기',sent:'견적도면 전송완료'};
  const drawingActions={uploaded:'견적도면 등록',changes_requested:'보완지시',send_requested:'메일 전송지시',sent:'견적도면 전송완료'};
  const decisionLabels={confirm:'발주 확정',hold:'보류',discard:'폐기',reopen:'검토로 되돌리기'};
@@ -69,6 +78,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
  const photosOf=item=>Array.isArray(item.reference_photos)?item.reference_photos:[];
  const photoPaths=payload=>(payload?.locations||[]).flatMap(place=>place.items.flatMap(item=>photosOf(item).map(photo=>photo.path)));
  const storageObject=(bucket,path)=>bucket+'/'+path.split('/').map(encodeURIComponent).join('/');
+ const attachmentName=(name,fallback)=>Array.from(clean(name.replace(/[\x00-\x1f\x7f]/g,''))).slice(0,180).join('')||fallback;
 
  async function uploadAttachment(bucket,path,file){
   const response=await storageRequest(storageObject(bucket,path),{method:'POST',body:file});
@@ -90,7 +100,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
   setTimeout(()=>URL.revokeObjectURL(url),5000);
  }
 
- function photoView(photo,file,remove){
+ function photoView(photo,file,remove,bucket=photoBucket){
   const details=append(e('details',undefined,'qt-reference-photo'),e('summary',photo.name));
   const view=e('div',undefined,'qt-photo-view');
   let opened=false,fetching=false;
@@ -104,7 +114,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
    media.replaceChildren(status('사진을 불러오는 중…'));
    try{
     if(!file){
-     const response=await storageRequest('authenticated/'+storageObject(photoBucket,photo.path));
+     const response=await storageRequest('authenticated/'+storageObject(bucket,photo.path));
      if(!response.ok)throw Error('Photo read failed');
      file=await response.blob();
     }
@@ -157,8 +167,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
      if(!type){errors.push('JPG, PNG, WebP, AVIF, HEIC 또는 HEIF 사진을 선택해 주세요.');continue;}
      if(file.size===0||file.size>attachmentLimit){errors.push('사진 한 장은 50MB까지 첨부할 수 있어요.');continue;}
      const path=[quoteId,placeId,item.id,crypto.randomUUID()+'.'+photoTypes[type]].join('/');
-     const cleanName=clean(file.name.replace(/[\x00-\x1f\x7f]/g,''));
-     const name=Array.from(cleanName).slice(0,180).join('')||'도면 참고 사진.'+photoTypes[type];
+     const name=attachmentName(file.name,'도면 참고 사진.'+photoTypes[type]);
      staged.set(path,{file:file.slice(0,file.size,type),uploaded:false});
      item.reference_photos=[...photosOf(item),{path,name}];
     }
@@ -420,7 +429,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
   const card=e('section',undefined,'qt-item'),main=e('div',undefined,'qt-quick-stack');
   const special=e('div',undefined,'qt-quick-stack'),painting=e('div'),measurements=e('div');
   const extra=disclosure('품목명·치수·비고',Boolean(item.name||item.note||
-   Object.keys(item.detail).some(key=>/^(outer|inner)_/.test(key)&&item.detail[key])));
+   item.detail.dimension_basis||Object.keys(item.detail).some(key=>/^(outer|inner|entry)_/.test(key)&&item.detail[key])));
   card.append(append(e('div',undefined,'qt-heading'),e('h4','납품 품목'),btn('품목 제거',remove,'qt-plain')),main);
   textField(extra,'품목명·모델',item,'name',{placeholder:'기타 품목은 이름 입력'});
   extra.append(measurements);
@@ -436,13 +445,22 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
     quickChoice(doors,'도어 작동',detail,'door_operation',doorOperation);
     quickChoice(doors,'도어 방식',detail,'door_style',doorStyle);
     special.append(doors);
-    if(item.kind==='air_shower')quickChoice(special,'도어 방향 (기존 양식 번호)',detail,'door_direction',doorDirection);
-    for(const [key,title] of dimensions){
+    const airShower=item.kind==='air_shower';
+    if(airShower){
+     quickChoice(special,'도어 방향 (기존 양식 번호)',detail,'door_direction',doorDirection);
+     quickChoice(measurements,'우선 설계 기준',detail,'dimension_basis',dimensionBases,{empty:'미정'});
+    }
+    for(const [key,title,axes] of airShower?[...dimensions,openingDimensions]:dimensions){
      const group=e('div',undefined,'qt-dimensions');
      group.append(e('span',title+' (mm)'));
+     if(airShower)group.append(e('small',dimensionNotes[key],'qt-dimension-hint'));
      const dims=e('div',undefined,'qt-dimension-grid');
-     for(const [axis,axisName] of [['w','가로 W'],['d','깊이 D'],['h','높이 H']])
-      textField(dims,axisName,detail,key+'_'+axis,{type:'number'});
+     if(key==='entry')dims.classList.add('qt-opening-grid');
+     for(const [axis,axisName] of axes){
+      const dimension=textField(dims,axisName,detail,key+'_'+axis,{type:'number'});
+      dimension.setAttribute('aria-label',title+' '+axisName);
+      if(airShower){dimension.step='any';dimension.classList.add('qt-air-dimension-entry');}
+     }
      group.append(dims);measurements.append(group);
     }
    }else if(item.kind==='hepa_box'||item.kind==='bfu'){
@@ -620,7 +638,8 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
     else item.custom_color=item.paint_color==='custom'?clean(item.custom_color):'';
     const include=item.kind==='hepa_box'?['filter_size','damper_size','mesh_material']:item.kind==='bfu'?['filter_size']:
      ['air_shower','pass_box'].includes(item.kind)?
-      ['outer_w','outer_d','outer_h','inner_w','inner_d','inner_h','door_operation','door_style',...(item.kind==='air_shower'?['occupants','door_direction']:[])]:[];
+      ['outer_w','outer_d','outer_h','inner_w','inner_d','inner_h','door_operation','door_style',
+       ...(item.kind==='air_shower'?['occupants','door_direction','dimension_basis','entry_w','entry_h']:[])]:[];
     item.detail=Object.fromEntries(include.filter(k=>clean(i.detail[k])).map(k=>[k,clean(i.detail[k])]));
     if(item.kind==='hepa_box'&&isSteelMesh(item.detail.mesh_material)&&i.detail.mesh_paint_color){
      item.detail.mesh_paint_color=i.detail.mesh_paint_color;
@@ -727,11 +746,11 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
   });
   const save=btn('저장하고 견적요청서 보기',async()=>{
    if(save.disabled)return;
-   const invalidOccupant=d.querySelector('.qt-occupant-entry:invalid');
-   if(invalidOccupant){
-    selectLocation(invalidOccupant.closest('.qt-location-panel')?.dataset.locationId);
-    invalidOccupant.closest('details').open=true;
-    invalidOccupant.reportValidity();
+   const invalidSpec=d.querySelector('.qt-occupant-entry:invalid,.qt-air-dimension-entry:invalid');
+   if(invalidSpec){
+    selectLocation(invalidSpec.closest('.qt-location-panel')?.dataset.locationId);
+    invalidSpec.closest('details').open=true;
+    invalidSpec.reportValidity();
     return;
    }
    const invalid=draftError(draft);
@@ -789,8 +808,10 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
   const x=item.detail||{},parts=[];
   const occupants=occupantCounts(x);
   if(occupants.length)parts.push('사용 인원 '+occupants.map(n=>n+'명').join(' · '));
-  for(const [key,title] of dimensions){
-   const sizes=['w','d','h'].map(k=>x[key+'_'+k]);
+  const airShower=item.kind==='air_shower',basis=airShower?label(dimensionBases,x.dimension_basis):'';
+  if(basis)parts.push('우선 설계 기준 · '+basis);
+  for(const [key,title,axes] of airShower?[...dimensions,openingDimensions]:dimensions){
+   const sizes=axes.map(([axis])=>x[key+'_'+axis]);
    if(sizes.some(Boolean))parts.push(title+' '+sizes.map(v=>v||'미확인').join(' × ')+' mm');
   }
   const door=[label(doorOperation,x.door_operation),label(doorStyle,x.door_style),label(doorDirection,x.door_direction)].filter(Boolean);
@@ -1040,18 +1061,139 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
  const drawingItemKey=(placeId,itemId)=>placeId+'/'+itemId;
  const drawingBadge=(state,suffix='')=>e('span',drawingStates[state]+suffix,'qt-drawing-badge qt-drawing-'+state);
 
- async function readQuoteDrawings(id){
-  const select='id,location_id,item_id,item_label,revision,rev,status,pdf_name,dwg_name,pdf_path,dwg_path,'+
-   'events:workmemo_quote_drawing_events(id,action,note,actor_name,actor_role,recorded_at)';
-  const query=drawingPath+'?select='+select+'&quote_id=eq.'+encodeURIComponent(id)+
-   '&order=revision.desc,id.desc&events.order=recorded_at.desc,id.desc';
-  const drawings=[],limit=200;
+ async function readDrawingRows(query){
+  const rows=[],limit=200;
   for(let offset=0;;offset+=limit){
    const page=await canCall(query+'&limit='+limit+'&offset='+offset);
    if(!Array.isArray(page))throw Error('Drawing list unavailable');
-   drawings.push(...page);
-   if(page.length<limit)return drawings;
+   rows.push(...page);
+   if(page.length<limit)return rows;
   }
+ }
+ function readQuoteDrawings(id){
+  const select='id,location_id,item_id,item_label,revision,rev,status,pdf_name,dwg_name,pdf_path,dwg_path,'+
+   'events:workmemo_quote_drawing_events(id,action,note,actor_name,actor_role,recorded_at)';
+  return readDrawingRows(drawingPath+'?select='+select+'&quote_id=eq.'+encodeURIComponent(id)+
+   '&order=revision.desc,id.desc&events.order=recorded_at.desc,id.desc');
+ }
+ function readDrawingRequests(id){
+  const select='id,location_id,item_id,item_label,direction,note,source_files,requested_by_name,requested_at,fulfilled_drawing_id';
+  return readDrawingRows(drawingRequestPath+'?select='+select+'&quote_id=eq.'+encodeURIComponent(id)+'&order=requested_at.desc,id.desc');
+ }
+ function rowsByItem(rows){
+  const groups=new Map();
+  for(const row of rows||[]){
+   const key=drawingItemKey(row.location_id,row.item_id);
+   if(!groups.has(key))groups.set(key,[]);
+   groups.get(key).push(row);
+  }
+  return groups;
+ }
+
+ function drawingSourceFile(file){
+  const type=drawingSourceTypes[file.path.split('.').at(-1)];
+  if(type?.startsWith('image/'))return photoView(file,null,null,drawingSourceBucket);
+  const message=status();
+  const download=btn('원본 다운로드',async()=>{
+   download.disabled=true;
+   message.textContent='파일을 불러오는 중…';
+   try{
+    const response=await storageRequest('authenticated/'+storageObject(drawingSourceBucket,file.path));
+    if(!response.ok)throw Error('Source file unavailable');
+    downloadAttachment(await response.blob(),file.name);
+    message.textContent='';
+   }catch{message.textContent='파일을 내려받지 못했어요. 다시 시도해 주세요.';}
+   finally{download.disabled=false;}
+  });
+  return append(e('div',undefined,'qt-source-file'),e('span',file.name),download,message);
+ }
+
+ function drawingRequestRecord(row){
+  const record=append(e('section',undefined,'qt-drawing-request-record'),
+   append(e('div',undefined,'qt-drawing-request-meta'),e('strong',label(drawingDirections,row.direction)),
+    row.fulfilled_drawing_id?e('span','견적도면 등록됨','qt-resolved'):drawingBadge('requested')),
+   e('small',row.requested_by_name+' · '+changedAtText(row.requested_at)));
+  if(row.note)record.append(e('p',row.note,'qt-preline'));
+  if(row.source_files.length)record.append(append(e('div',undefined,'qt-photo-list'),...row.source_files.map(drawingSourceFile)));
+  return record;
+ }
+
+ function drawingRequestForm(quote,place,item,previous,scrollTop){
+  const d=dialog('검토도면 요청'),fields=e('div',undefined,'qt-quick-stack'),message=status();
+  d.classList.add('qt-dialog','qt-form');
+  const id=crypto.randomUUID(),draft={direction:previous?.direction||'',note:previous?.note||''};
+  const files=new Map(),fileList=e('div',undefined,'qt-photo-list');
+  const back=()=>quoteDocument(quote.id,place.id,scrollTop);
+  let saving=false,submitting=false,stale=false,registered=false;
+  const discard=()=>{if(!submitting&&!registered)void discardUnusedAttachments(drawingSourceBucket,[...files.keys()]);};
+  d.append(e('p',placeDescription(place)||'납품 장소'),e('h2',itemName(item)),fields);
+  quickChoice(fields,'도면 작성 방식',draft,'direction',drawingDirections,{empty:null});
+  textField(fields,'작업 메모 (선택)',draft,'note',{type:'textarea',maxlength:2000,
+   placeholder:'예: 외측 치수 유지, 도어는 피엔디 기본 방식으로 변경'});
+  const picker=input(fields,'원본 이미지·파일 (선택)','','file');
+  picker.accept='.jpeg,'+Object.keys(drawingSourceTypes).map(ext=>'.'+ext).join(',');
+  picker.multiple=true;
+  fields.append(e('small','이미지, PDF, DWG, DXF · 파일당 50MB'),fileList);
+  function showFiles(){
+   fileList.replaceChildren(...[...files.entries()].map(([path,source])=>
+    append(e('div',undefined,'qt-source-file'),e('span',source.name),btn('파일 제외',()=>{
+     files.delete(path);
+     void discardUnusedAttachments(drawingSourceBucket,[path]);
+     showFiles();
+    },'qt-plain'))));
+  }
+  picker.onchange=()=>{
+   const problems=new Set();
+   for(const file of picker.files){
+    const ext=file.name.split('.').at(-1).toLowerCase().replace(/^jpeg$/,'jpg');
+    if(!Object.hasOwn(drawingSourceTypes,ext)){problems.add('이미지, PDF, DWG 또는 DXF를 선택해 주세요.');continue;}
+    if(!file.size||file.size>attachmentLimit){problems.add('내용이 있는 파일을 파일당 50MB까지 첨부할 수 있어요.');continue;}
+    const path=[quote.id,place.id,item.id,id,crypto.randomUUID()+'.'+ext].join('/');
+    files.set(path,{name:attachmentName(file.name,'검토도면 원본.'+ext),file:file.slice(0,file.size,drawingSourceTypes[ext]),uploaded:false});
+   }
+   picker.value='';message.textContent=[...problems].join(' ');showFiles();
+  };
+  const cancel=btn('견적요청서로 돌아가기',()=>{discard();void back();});
+  d.addEventListener('cancel',event=>{if(saving)event.preventDefault();});
+  d.addEventListener('close',discard,{once:true});
+  const save=btn('검토도면 요청 저장',async()=>{
+   if(save.disabled)return;
+   if(!draft.direction){message.textContent='도면 작성 방식을 선택해 주세요.';return;}
+   saving=save.disabled=cancel.disabled=fields.inert=true;
+   try{
+    for(const [path,source] of files){
+     if(source.uploaded)continue;
+     message.textContent=source.name+' 파일을 올리는 중…';
+     await uploadAttachment(drawingSourceBucket,path,source.file);
+     source.uploaded=true;
+    }
+    message.textContent='검토도면 요청을 저장하는 중…';
+    submitting=true;
+    const result=await canCall(rpc+'workmemo_request_quote_drawing',{
+     p_id:id,p_quote_id:quote.id,p_quote_rev:quote.rev,p_location_id:place.id,p_item_id:item.id,
+     p_previous_id:previous?.id??null,p_direction:draft.direction,p_note:clean(draft.note),
+     p_source_files:[...files].map(([path,source])=>({path,name:source.name}))
+    });
+    submitting=false;
+    if(result.result==='saved'){
+     registered=true;
+     if(dialogActive(d))await back();
+     if(pageRoot?.isConnected)await readList();
+     return;
+    }
+    if(['conflict','target_changed','locked'].includes(result.result)){
+     stale=true;discard();
+     message.textContent=result.result==='locked'?'이미 확정 또는 폐기된 납품 장소예요. 견적요청서에서 확인해 주세요.':
+      '견적이나 도면 요청이 바뀌었어요. 견적요청서에서 최신 내용을 확인해 주세요.';
+    }else{
+     if(result.result==='missing_files')for(const source of files.values())source.uploaded=false;
+     message.textContent='작업 지시와 첨부 파일을 확인한 뒤 다시 저장해 주세요.';
+    }
+   }catch{message.textContent=submitting?'요청 저장을 확인하지 못했어요. 저장 버튼을 다시 눌러 주세요.':
+    '원본 파일을 올리지 못했어요. 연결 상태를 확인한 뒤 다시 저장해 주세요.';}
+   finally{saving=cancel.disabled=false;save.disabled=stale||registered;fields.inert=submitting||stale||registered;}
+  },'primary');
+  d.append(append(e('div',undefined,'qt-actions ws-actions'),save,cancel),message);
  }
 
  function drawingFiles(drawing){
@@ -1095,7 +1237,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
   return append(box,append(actions,pdf,dwg),message);
  }
 
- function drawingUpload(quote,place,item,latest,reload){
+ function drawingUpload(quote,place,item,latest,drawingRequest,reload){
   const form=disclosure(latest?'수정본 등록':'견적도면 등록');
   const fields=e('div',undefined,'qt-drawing-inputs');
   const pdf=input(fields,'확인용 PDF','','file'),dwg=input(fields,'원본 DWG','','file');
@@ -1143,15 +1285,15 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
     }
     message.textContent='견적도면을 등록하는 중…';
     registering=attempt.registrationUncertain=true;
-    const result=await canCall(rpc+'workmemo_register_quote_drawing',{
+    const result=await canCall(rpc+'workmemo_register_quote_drawing_for_request',{
      p_id:attempt.id,p_quote_id:quote.id,p_location_id:place.id,p_item_id:item.id,p_previous_id:latest?.id??null,
-     p_pdf_name:filename(pdfFile,'pdf'),p_dwg_name:filename(dwgFile,'dwg')
+     p_pdf_name:filename(pdfFile,'pdf'),p_dwg_name:filename(dwgFile,'dwg'),p_request_id:drawingRequest?.id??null
     });
     if(result.result==='saved'){await reload();return;}
     attempt.registrationUncertain=false;
-    if(['conflict','target_changed'].includes(result.result)){
+    if(['conflict','target_changed','request_changed'].includes(result.result)){
      clearAttempt();stale=true;refresh.hidden=false;
-     message.textContent='이 품목이나 도면 버전이 바뀌었어요. 최신 내용을 확인해 주세요.';
+     message.textContent='품목, 도면 버전 또는 작업 지시가 바뀌었어요. 최신 내용을 확인해 주세요.';
     }else{
      attempt.uploaded.clear();
      message.textContent='PDF와 DWG 파일을 확인한 뒤 다시 올려 주세요.';
@@ -1225,11 +1367,19 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
   return history;
  }
 
- function placeDrawings(quote,place,drawings,reload){
-  const section=append(e('section',undefined,'qt-place-drawings'),e('h4','사무실 견적도면'));
+ function placeDrawings(quote,place,drawings,{requests,state,reload,startRequest}){
+  const section=append(e('section',undefined,'qt-place-drawings'),e('h4','품목별 검토·견적도면'));
   for(const [index,item] of place.items.entries()){
-   const versions=drawings.get(drawingItemKey(place.id,item.id))||[],latest=versions[0];
+   const key=drawingItemKey(place.id,item.id),versions=drawings.get(key)||[],latest=versions[0];
+   const itemRequests=requests?.get(key)||[],currentRequest=itemRequests[0];
    const card=append(e('section',undefined,'qt-drawing-item'),e('h5','품목 '+(index+1)+' · '+itemName(item)));
+   if(currentRequest){
+    card.append(drawingRequestRecord(currentRequest));
+    if(itemRequests.length>1)card.append(append(disclosure('이전 검토도면 요청'),...itemRequests.slice(1).map(drawingRequestRecord)));
+   }
+   if(requests&&representative()&&['pending','held'].includes(state)){
+    card.append(btn(currentRequest?'검토도면 다시 요청':'검토도면 요청',()=>startRequest(place,item,currentRequest),latest?'':'primary'));
+   }
    if(latest){
     card.append(append(e('div',undefined,'qt-drawing-meta'),e('strong',drawingRevision(latest)),drawingBadge(latest.status)),drawingFiles(latest));
     const current=latest.events?.[0];
@@ -1239,7 +1389,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
     if(decision)card.append(decision);
     card.append(drawingHistory(versions));
    }else card.append(e('p','견적도면 미등록'));
-   if(office())card.append(drawingUpload(quote,place,item,latest,reload));
+   if(office()&&requests)card.append(drawingUpload(quote,place,item,latest,currentRequest,reload));
    section.append(card);
   }
   return section;
@@ -1282,12 +1432,12 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
   const wrapper=e('div',undefined,'qt-document-sheet'),message=status('견적요청서를 불러오는 중…');
   d.append(wrapper,message);
   try{
-   const [quotes,requests,events,drawingRows]=await Promise.all([
+   const [quotes,requests,events,drawingRows,drawingRequestRows]=await Promise.all([
     readQuote(id),
     canCall(requestPath+'?select=*&quote_id=eq.'+encodeURIComponent(id)+'&order=requested_at.desc,id.desc'),
     canCall(orderEventPath+'?select=action,location_label,note,actor_name,decided_at&quote_id=eq.'+encodeURIComponent(id)+
      '&order=decided_at.desc,id.desc&limit=101'),
-    readQuoteDrawings(id).catch(()=>null)
+    readQuoteDrawings(id).catch(()=>null),readDrawingRequests(id).catch(()=>null)
    ]);
    const quote=quotes[0];
    if(!quote)throw Error('Quote not found');
@@ -1300,25 +1450,21 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
     meta.append(e('p','최종 수정 '+changedAtText(quote.updated_at)));
    wrapper.append(meta);
    const orders=new Map((quote.orders||[]).map(order=>[order.location_id,order]));
-   const drawings=new Map();
-   for(const row of drawingRows||[]){
-    const key=drawingItemKey(row.location_id,row.item_id);
-    if(!drawings.has(key))drawings.set(key,[]);
-    drawings.get(key).push(row);
-   }
+   const drawings=rowsByItem(drawingRows),drawingRequests=drawingRequestRows?rowsByItem(drawingRequestRows):null;
    const locationView=e('div',undefined,'qt-places');
    let activeLocation=locationId??quote.payload.locations[0].id;
    const reloadDrawings=async()=>{
     if(dialogActive(d))await quoteDocument(id,activeLocation,d.scrollTop);
     if(pageRoot?.isConnected)await readList();
    };
+   const startRequest=(place,item,previous)=>drawingRequestForm(quote,place,item,previous,d.scrollTop);
    wrapper.append(locationView);
    locationPanels(locationView,quote.payload.locations,(panel,p,i)=>{
-    const order=orders.get(p.id),card=documentPlace(panel,p,i,order?.status||'pending');
-    if(drawingRows)card.append(placeDrawings(quote,p,drawings,reloadDrawings));
+    const order=orders.get(p.id),state=order?.status||'pending',card=documentPlace(panel,p,i,state);
+    if(drawingRows)card.append(placeDrawings(quote,p,drawings,{requests:drawingRequests,state,reload:reloadDrawings,startRequest}));
     locationOrderActions(card,quote,p,i,order);
    },{initial:activeLocation,onSelect:id=>{activeLocation=id;}});
-   if(!drawingRows)wrapper.append(status('견적도면 정보를 불러오지 못했어요.'),btn('도면 다시 불러오기',reloadDrawings));
+   if(!drawingRows||!drawingRequests)wrapper.append(status('도면 정보를 모두 불러오지 못했어요.'),btn('도면 다시 불러오기',reloadDrawings));
    const activeItems=new Set(quote.payload.locations.flatMap(place=>place.items.map(item=>drawingItemKey(place.id,item.id))));
    const previousItems=[...drawings].filter(([key])=>!activeItems.has(key));
    if(previousItems.length){
@@ -1326,6 +1472,13 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
     for(const [,versions] of previousItems){
      previous.append(append(e('section',undefined,'qt-drawing-item'),e('h5',versions[0].item_label),drawingHistory(versions,true)));
     }
+    wrapper.append(previous);
+   }
+   const removedRequests=[...(drawingRequests||[])].filter(([key])=>!activeItems.has(key));
+   if(removedRequests.length){
+    const previous=disclosure('이전 품목 검토도면 요청');
+    for(const [,history] of removedRequests)previous.append(append(e('section',undefined,'qt-drawing-item'),
+     e('h5',history[0].item_label),...history.map(drawingRequestRecord)));
     wrapper.append(previous);
    }
    if(events.length)wrapper.append(orderHistory(events));

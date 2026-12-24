@@ -96,6 +96,18 @@
 .qt-dimension-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; }
 .qt-dimension-grid label { min-width:0; }
 .qt-dimension-grid label input { min-width:0; width:100%; }
+.qt-dimension-hint { display:block; color:#526b65; margin:2px 0 5px; }
+.qt-opening-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.qt-drawing-request-record {
+  padding:9px 10px; margin:6px 0; border:1px solid #bbd7ce; border-radius:8px; background:#f4f9f7;
+}
+.qt-drawing-request-record > small { display:block; margin:4px 0; color:#526b65; }
+.qt-drawing-request-record p { margin:4px 0; }
+.qt-drawing-request-meta,.qt-source-file { display:flex; align-items:center; flex-wrap:wrap; gap:6px 10px; }
+.qt-source-file { justify-content:space-between; padding:6px 0; }
+.qt-source-file > span { min-width:0; flex:1 1 14em; overflow-wrap:anywhere; }
+.qt-source-file .qt-status:not(:empty) { flex-basis:100%; }
+.qt-drawing-request-meta .qt-drawing-requested,.qt-drawing-meta .qt-drawing-requested { background:#deefe9; color:#13584a; }
 .qt-more { margin:6px 0; padding:4px 8px; border:1px solid #d7e4e1; border-radius:8px; }
 .qt-more > summary { display:list-item; cursor:pointer; padding:8px 2px; font-size:.94rem; font-weight:650; }
 .qt-quick-stack { display:grid; gap:10px; min-width:0; }
