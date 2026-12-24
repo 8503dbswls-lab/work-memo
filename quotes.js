@@ -5,6 +5,9 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
  const companyPath='/rest/v1/workmemo_quote_companies';
  const quotePath='/rest/v1/workmemo_quotes';
  const requestPath='/rest/v1/workmemo_quote_requests';
+ const orderPath='/rest/v1/workmemo_quote_location_orders';
+ const orderEventPath='/rest/v1/workmemo_quote_order_events';
+ const orderRelation='orders:workmemo_quote_location_orders(location_id,status,project_no,rev)';
  const rpc='/rest/v1/rpc/';
  const office=()=>['owner','office'].includes(role());
  const representative=()=>role()==='representative';
@@ -22,6 +25,8 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
  const doorStyle=[['swing','여닫이'],['slide','슬라이드']];
  const doorDirection=Array.from({length:10},(_,i)=>[String(i+1),(i+1)+'번']);
  const dimensions=[['outer','외측 치수'],['inner','내측 치수']];
+ const orderStatuses=[['confirmed','발주 확정'],['held','보류'],['discarded','폐기'],['pending','검토 중']];
+ const decisionLabels={confirm:'발주 확정',hold:'보류',discard:'폐기',reopen:'검토로 되돌리기'};
  const label=(entries,value)=>entries.find(([key])=>key===value)?.[1]||'';
  const clean=value=>String(value??'').trim();
  const pair=(value,label)=>({value,label});
@@ -37,8 +42,14 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
  const dueText=p=>p.due?p.due+(p.due_planned?' (예정)':''):'미정';
  const canCall=async(path,body)=>{await token();return request(path,body);};
  const dialogActive=node=>node.isConnected&&node.open;
- const quoteQuery=()=>quotePath+'?select=id,quote_number,company_id,company_name,location_count,entry_source,proxy_name,received_at,recorded_at,updated_at';
- let pageRoot=null, pageVersion=0, list=[], pageSize=40;
+ const orderBadge=(state,suffix='')=>e('span',label(orderStatuses,state)+suffix,'qt-order-badge qt-order-'+state);
+ let pageRoot=null, pageVersion=0, list=[], pageSize=40, listFilter='all';
+
+ function quoteQuery(){
+  const query=quotePath+'?select=id,quote_number,company_name,location_count,entry_source,received_at,'+orderRelation;
+  if(listFilter==='all')return query;
+  return query+',matching:workmemo_quote_location_orders!inner(status)&matching.status=eq.'+listFilter;
+ }
 
  function localDateTime(value=new Date()){
   const parts=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{
@@ -177,7 +188,9 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
  function placeFields(parent,place,index,remove){
   const regionPairs=Object.keys(regions).map(value=>[value,value]);
   const card=e('section',undefined,'qt-place'),grid=e('div',undefined,'ws-grid'),cityBox=e('div');
-  card.append(append(e('div',undefined,'qt-heading'),e('h3','납품 장소 '+(index+1)),btn('장소 제거',remove,'qt-plain')),grid);
+  const heading=append(e('div',undefined,'qt-heading'),e('h3','납품 장소 '+(index+1)));
+  if(remove)heading.append(btn('장소 제거',remove,'qt-plain'));
+  card.append(heading,grid);
   function cityField(){
    cityBox.replaceChildren();
    const part=selectField(cityBox,'시·군·구',place,'city',(regions[place.province]||[]).map(v=>[v,v]),'선택');
@@ -217,6 +230,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
   if(!draft.received||Number.isNaN(Date.parse(draft.received+':00+09:00')))return '견적 접수 날짜와 시간을 확인해 주세요.';
   if(draft.paper&&!clean(draft.proxy_name))return '대리자명을 입력해 주세요.';
   for(const [pi,p] of draft.locations.entries()){
+   if(draft.frozen.has(p.id))continue;
    const completeAddress=p.province&&(p.city||cityOnly.has(p.province));
    if(!completeAddress&&!clean(p.site_name))return '납품 장소 '+(pi+1)+'의 시·군·구 또는 현장명을 입력해 주세요.';
    if(p.due&&!validDate(p.due))return '납품 장소 '+(pi+1)+'의 납기일을 확인해 주세요.';
@@ -232,7 +246,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
  }
 
  function payloadOf(draft){
-  const locations=draft.locations.map(p=>({
+  const locations=draft.locations.map(p=>draft.frozen.get(p.id)??({
    ...p,site_name:clean(p.site_name),contact_name:clean(p.contact_name),contact_phone:clean(p.contact_phone),
    note:clean(p.note),due_planned:Boolean(p.due&&p.due_planned),
    items:p.items.map(i=>{
@@ -259,13 +273,19 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
   try{companies=await canCall(companyPath+'?select=id,name&order=sort_order.asc,name.asc&limit=1000');}
   catch{message.textContent='거래처 목록을 불러오지 못했습니다.';d.append(btn('닫기',()=>d.close()));return;}
   if(!dialogActive(d))return;
+  const orders=new Map((existing?.orders||[]).map(order=>[order.location_id,order]));
+  const headerLocked=[...orders.values()].some(order=>order.status==='confirmed');
+  const frozen=new Map((existing?.payload.locations||[])
+   .filter(p=>['confirmed','discarded'].includes(orders.get(p.id)?.status)).map(p=>[p.id,p]));
   const draft={
    id:existing?.id||crypto.randomUUID(),rev:existing?.rev||null,paper,proxy_name:'',
    company_id:existing?.company_id||'',company_name:existing?.company_name||'',
-   received:localDateTime(existing?.received_at),locations:existing?structuredClone(existing.payload.locations):[freshPlace()]
+   received:localDateTime(existing?.received_at),locations:existing?structuredClone(existing.payload.locations):[freshPlace()],frozen
   };
   for(const p of draft.locations)for(const i of p.items){i.detail=i.detail||{};i.override=i.override||{};}
   const common=e('div',undefined,'ws-grid'),placeList=e('div',undefined,'qt-places'),direct=e('div');
+  if(draft.company_id&&!companies.some(c=>c.id===draft.company_id))
+   companies.push({id:draft.company_id,name:draft.company_name});
   const company=input(common,'업체명',draft.company_id|| (draft.company_name?'direct':''),'text',{choices:options(companies.map(c=>[c.id,c.name]).concat([['direct','직접 입력']]),'업체 선택')});
   const manualName=input(direct,'업체명 직접 입력',draft.company_id?'':draft.company_name);
   manualName.maxLength=120;
@@ -279,17 +299,22 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
    direct.hidden=company.value!=='direct';
   };
   common.append(direct);
-  textField(common,'견적 접수 일시 (한국 시간)',draft,'received',{type:'datetime-local'});
+  const received=textField(common,'견적 접수 일시 (한국 시간)',draft,'received',{type:'datetime-local'});
+  if(headerLocked)company.disabled=manualName.disabled=received.disabled=true;
   if(paper)textField(common,'대리자명',draft,'proxy_name',{maxlength:70,placeholder:'종이 체크리스트를 입력한 직원 이름'});
   function drawPlaces(){
    placeList.replaceChildren();
-   draft.locations.forEach((place,i)=>placeFields(placeList,place,i,()=>{
-    if(draft.locations.length>1){draft.locations=draft.locations.filter(x=>x!==place);drawPlaces();}
-   }));
-   if(draft.locations.length===1){
-    const removeOnly=placeList.querySelector('.qt-place > .qt-heading .qt-plain');
-    if(removeOnly)removeOnly.hidden=true;
-   }
+   draft.locations.forEach((place,i)=>{
+    const order=orders.get(place.id);
+    if(frozen.has(place.id)){
+     documentPlace(placeList,place,i,order.status);
+     return;
+    }
+    const remove=draft.locations.length>1&&order?.status!=='held'?()=>{
+     draft.locations=draft.locations.filter(x=>x!==place);drawPlaces();
+    }:null;
+    placeFields(placeList,place,i,remove);
+   });
   }
   drawPlaces();
   const save=btn('저장하고 견적요청서 보기',async()=>{
@@ -302,7 +327,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
    try{
     const result=await canCall(rpc+'workmemo_save_quote',{
      p_id:draft.id,p_rev:draft.rev,p_company_id:draft.company_id||null,
-     p_company_name:draft.company_name,p_received_at:draft.received+':00+09:00',
+     p_company_name:draft.company_name,p_received_at:headerLocked?existing.received_at:draft.received+':00+09:00',
      p_proxy_name:draft.proxy_name,p_data:payloadOf(draft)
     });
     if(result.result==='saved'){
@@ -317,7 +342,8 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
   },'primary');
   message.textContent='';
   d.append(common,placeList,btn('＋ 납품 장소 추가',()=>{draft.locations.push(freshPlace());drawPlaces();}),
-   append(e('div',undefined,'qt-actions ws-actions'),save,btn('취소',()=>d.close())));
+   append(e('div',undefined,'qt-actions ws-actions'),save,
+    btn('취소',()=>existing?quoteDocument(existing.id):d.close())));
   d.append(message);
  }
 
@@ -343,9 +369,11 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
   return parts.join('\n');
  }
 
- function documentPlace(doc,p,index){
+ function documentPlace(doc,p,index,state){
   const card=e('section',undefined,'qt-document-place'),terms=e('dl',undefined,'qt-facts');
-  card.append(e('h3','납품 장소 '+(index+1)+' · '+placeName(p,index)));
+  const heading=append(e('div',undefined,'qt-heading'),e('h3','납품 장소 '+(index+1)+' · '+placeName(p,index)));
+  if(state)heading.append(orderBadge(state));
+  card.append(heading);
   for(const [k,v] of [
    ['주소',addressText(p)],['납기일',dueText(p)],['전기사양',electricalText(p)||'미확인'],
    ['설치 조건',installText(p.install)||'미확인'],['현장 담당',[p.contact_name,p.contact_phone].filter(Boolean).join(' · ')],
@@ -357,6 +385,95 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
    i.qty??'미확인'
   ]),'qt-document-table'));
   doc.append(card);
+  return card;
+ }
+
+ async function draftDocument(id,locationId){
+  if(!allowed())return;
+  const d=dialog('생산요청서 초안');d.classList.add('qt-dialog','qt-document');
+  const message=status('생산요청서 초안을 불러오는 중…');
+  d.append(message);
+  try{
+   const [order]=await canCall(orderPath+'?select=project_no,snapshot,confirmed_at&quote_id=eq.'+
+    encodeURIComponent(id)+'&location_id=eq.'+encodeURIComponent(locationId)+'&status=eq.confirmed');
+   if(!dialogActive(d))return;
+   if(!order?.snapshot)throw Error('Draft not found');
+   const s=order.snapshot;
+   d.append(append(e('div',undefined,'qt-doc-meta'),
+    e('small','견적번호 '+s.quote_number+' · 프로젝트번호 '+order.project_no,'qt-doc-ref'),
+    e('h2',s.company_name),e('p','견적 접수 '+changedAtText(s.received_at)),
+    e('p','발주 확정 '+changedAtText(order.confirmed_at)),
+    e('span','사무실 보완 대기','qt-order-badge qt-order-pending')));
+   documentPlace(d,s.location,0);
+   message.textContent='';
+  }catch{message.textContent='생산요청서 초안을 불러오지 못했습니다.';}
+  d.append(append(e('div',undefined,'qt-actions ws-actions'),
+   btn('견적요청서로 돌아가기',()=>quoteDocument(id)),btn('닫기',()=>d.close())));
+ }
+
+ function decideLocation(quote,place,index,order,action){
+  if(!representative())return;
+  const d=dialog(decisionLabels[action]);d.classList.add('qt-dialog');
+  const draft={note:''},message=status(),requestId=crypto.randomUUID();
+  d.append(e('p',quote.quote_number+' · '+placeName(place,index)));
+  if(action==='confirm')d.append(e('p','이 납품 장소에 프로젝트 번호를 부여하고 생산요청서 초안을 만듭니다.'));
+  if(action==='discard')d.append(e('p','선택한 납품 장소를 폐기 이력에 보관합니다.'));
+  textField(d,'메모 (선택)',draft,'note',{type:'textarea',maxlength:500});
+  const back=btn('견적요청서로 돌아가기',()=>quoteDocument(quote.id));
+  const save=btn(action==='confirm'?'확정하고 초안 만들기':'저장',async()=>{
+   if(save.disabled)return;
+   save.disabled=back.disabled=true;
+   message.textContent='저장하는 중…';
+   try{
+    const result=await canCall(rpc+'workmemo_decide_quote_location',{
+     p_event_id:requestId,p_quote_id:quote.id,p_location_id:place.id,p_quote_rev:quote.rev,
+     p_order_rev:order?.rev||null,p_action:action,p_note:clean(draft.note)
+    });
+    if(result.result==='saved'){
+     if(dialogActive(d)){
+      if(action==='confirm')await draftDocument(quote.id,place.id);
+      else await quoteDocument(quote.id);
+     }
+     await readList();
+    }else if(['conflict','invalid_transition','not_found'].includes(result.result)){
+     message.textContent='견적 내용이나 발주 상태가 바뀌었어요. 견적요청서에서 현재 상태를 확인해 주세요.';
+    }else{
+     message.textContent=result.result==='sequence_unavailable'?'프로젝트 번호를 부여할 수 없습니다. 관리자에게 알려 주세요.':'저장할 내용을 확인해 주세요.';
+    }
+   }catch{message.textContent='저장을 확인하지 못했습니다. 같은 화면에서 다시 눌러 확인해 주세요.';}
+   finally{save.disabled=back.disabled=false;}
+  },'primary');
+  d.append(append(e('div',undefined,'qt-actions ws-actions'),save,back),message);
+ }
+
+ function locationOrderActions(card,quote,place,index,order){
+  const state=order?.status||'pending',actions=e('div',undefined,'qt-actions ws-actions');
+  if(state==='confirmed'){
+   card.append(e('small','견적번호 '+quote.quote_number+' · 프로젝트번호 '+order.project_no,'qt-doc-ref'));
+   actions.append(btn('생산요청서 초안 보기',()=>draftDocument(quote.id,place.id),'primary'));
+  }else if(representative()){
+   const choices={
+    pending:['confirm','hold','discard'],held:['confirm','reopen','discard'],discarded:['reopen']
+   }[state]||[];
+   for(const action of choices)actions.append(btn(decisionLabels[action],
+    ()=>decideLocation(quote,place,index,order,action),action==='confirm'?'primary':''));
+  }
+  if(actions.childElementCount)card.append(actions);
+ }
+
+ function orderHistory(events){
+  const box=e('details',undefined,'qt-order-history');
+  box.append(e('summary','발주 상태 이력'));
+  if(events.length>100)box.append(e('p','최근 100건을 표시합니다.'));
+  const entries=e('ol');
+  for(const event of events.slice(0,100)){
+   const item=append(e('li'),e('strong',event.location_label+' · '+decisionLabels[event.action]),
+    e('small',event.actor_name+' · '+changedAtText(event.decided_at)));
+   if(event.note)item.append(e('p',event.note,'qt-preline'));
+   entries.append(item);
+  }
+  box.append(entries);
+  return box;
  }
 
  function requestForm(parent,quote,reload){
@@ -396,9 +513,11 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
   const wrapper=e('div',undefined,'qt-document-sheet'),message=status('견적요청서를 불러오는 중…');
   d.append(wrapper,message);
   try{
-   const [quotes,requests]=await Promise.all([
-    canCall(quotePath+'?select=*&id=eq.'+encodeURIComponent(id)),
-    canCall(requestPath+'?select=*&quote_id=eq.'+encodeURIComponent(id)+'&order=requested_at.desc,id.desc')
+   const [quotes,requests,events]=await Promise.all([
+    canCall(quotePath+'?select=*,'+orderRelation+'&id=eq.'+encodeURIComponent(id)),
+    canCall(requestPath+'?select=*&quote_id=eq.'+encodeURIComponent(id)+'&order=requested_at.desc,id.desc'),
+    canCall(orderEventPath+'?select=action,location_label,note,actor_name,decided_at&quote_id=eq.'+encodeURIComponent(id)+
+     '&order=decided_at.desc,id.desc&limit=101')
    ]);
    const quote=quotes[0];
    if(!quote)throw Error('Quote not found');
@@ -409,7 +528,12 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
    if(quote.updated_at!==quote.recorded_at)
     meta.append(e('p','최종 수정 '+changedAtText(quote.updated_at)));
    wrapper.append(meta);
-   quote.payload.locations.forEach((p,i)=>documentPlace(wrapper,p,i));
+   const orders=new Map((quote.orders||[]).map(order=>[order.location_id,order]));
+   quote.payload.locations.forEach((p,i)=>{
+    const order=orders.get(p.id),card=documentPlace(wrapper,p,i,order?.status||'pending');
+    locationOrderActions(card,quote,p,i,order);
+   });
+   if(events.length)wrapper.append(orderHistory(events));
    const revisions=e('div',undefined,'qt-requests'),reload=()=>dialogActive(d)?quoteDocument(id):Promise.resolve();
    revisions.append(e('h3','보완 요청'));
    if(!requests.length)revisions.append(e('p','등록된 보완 요청이 없습니다.'));
@@ -471,11 +595,21 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
  function drawList(more){
   if(!pageRoot?.isConnected)return;
   pageRoot.replaceChildren();
-  if(!list.length){pageRoot.append(e('p','저장된 견적요청서가 없습니다.','ws-empty'));return;}
+  if(!list.length){
+   const message=listFilter==='all'?'저장된 견적요청서가 없습니다.':'이 상태의 납품 장소가 없습니다.';
+   pageRoot.append(e('p',message,'ws-empty'));return;
+  }
   for(const quote of list){
    const card=e('article',undefined,'qt-list-record');
    const info=append(e('div'),e('small',quote.quote_number),e('h3',quote.company_name),
     e('p',changedAtText(quote.received_at)+' · 납품 장소 '+quote.location_count+'곳'+(quote.entry_source==='paper'?' · 종이 대리 입력':'')));
+   const counts={confirmed:0,held:0,discarded:0,pending:quote.location_count};
+   for(const order of quote.orders||[])if(['confirmed','held','discarded'].includes(order.status)){
+    counts[order.status]++;counts.pending--;
+   }
+   const states=e('div',undefined,'qt-order-states');
+   for(const [state] of orderStatuses)if(counts[state]>0)states.append(orderBadge(state,' '+counts[state]+'곳'));
+   info.append(states);
    card.append(info,btn('견적요청서 보기',()=>quoteDocument(quote.id)));
    pageRoot.append(card);
   }
@@ -495,6 +629,27 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
    if(version===pageVersion&&root.isConnected)root.replaceChildren(status('견적 목록을 불러오지 못했습니다.'),btn('다시 연결',()=>readList()));
   }
  }
+ function orderFilters(){
+  const bar=e('div',undefined,'qt-order-filters ws-actions');
+  const choices=[['all','전체'],...orderStatuses.filter(([state])=>state!=='pending')];
+  function mark(){
+   for(const button of bar.children){
+    const active=button.dataset.filter===listFilter;
+    button.classList.toggle('primary',active);
+    button.setAttribute('aria-pressed',String(active));
+   }
+  }
+  for(const [value,title] of choices){
+   const button=btn(title,()=>{
+    if(listFilter===value)return;
+    listFilter=value;mark();readList();
+   });
+   button.dataset.filter=value;
+   bar.append(button);
+  }
+  mark();
+  return bar;
+ }
  return {
   show(){
    if(!allowed())return;
@@ -502,7 +657,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
     [btn('종이 체크리스트 대리 기록',()=>quoteForm(),'primary'),btn('자주 거래하는 업체',companyManager)];
    section(representative()?'견적 체크':'견적요청서',actions);
    pageRoot=e('div',undefined,'qt-list');
-   panel.append(pageRoot);
+   panel.append(orderFilters(),pageRoot);
    return readList();
   },
   refresh:readList

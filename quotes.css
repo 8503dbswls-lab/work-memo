@@ -44,7 +44,19 @@
 .qt-facts dt { font-weight:650; }
 .qt-facts dd { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; }
 .qt-preline { white-space:pre-wrap; overflow-wrap:anywhere; }
-.qt-document-table .ws-table td { vertical-align:top; }
+.qt-document-table td { vertical-align:top; }
+.qt-order-states { display:flex; flex-wrap:wrap; gap:5px; }
+.qt-order-badge { width:max-content; flex-shrink:0; padding:2px 6px; border-radius:5px; font-size:.85rem; font-weight:700; }
+.qt-order-pending { background:#eef3f2; color:#39524b; }
+.qt-order-confirmed { background:#e1f0e9; color:#1d5948; }
+.qt-order-held { background:#fff1d9; color:#784600; }
+.qt-order-discarded { background:#f3e7e7; color:#813c3c; }
+.qt-doc-ref { display:block; font-size:.78rem; color:#526b65; margin-top:7px; font-variant-numeric:tabular-nums; }
+.qt-order-history { border:1px solid #d7e4e1; border-radius:8px; padding:8px 10px; }
+.qt-order-history summary { font-weight:650; }
+.qt-order-history li { margin:9px 0; }
+.qt-order-history small { display:block; color:#526b65; }
+.qt-order-history p { margin:2px 0; }
 .qt-request { display:block; }
 .qt-request h3,.qt-requests h3 { margin:8px 0; font-size:1.08rem; }
 .qt-request > p,.qt-request > small { display:block; margin:4px 0; }
