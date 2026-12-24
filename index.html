@@ -1,16 +1,19 @@
-<!doctype html><html lang=ko><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>하루 업무노트</title>
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>피엔디산업 업무관리</title>
 <style>
 *{box-sizing:border-box}body{margin:0 auto;max-width:680px;background:#f4f6f5;color:#203938;font:14px/1.55 "Malgun Gothic",sans-serif;padding:16px}header,nav,form,article,footer{display:flex;align-items:center;gap:7px}header{justify-content:space-between}h1{font-size:20px;margin:0}small,p{color:#596e6d;font-size:12px;margin:3px 0}button,input,select{font:inherit;color:inherit;border:1px solid #d7e1de;background:white;padding:8px;border-radius:9px;min-width:0}button{cursor:pointer;font-size:13px;white-space:nowrap}button:hover{border-color:#12867a}.on,form button{background:#14675c;color:white;border-color:transparent}nav{margin:15px 0 9px}nav button,form input{flex:1}form input{padding:11px}form button{padding:12px}article{background:white;border:1px solid #e1e7e5;border-radius:12px;margin:6px 0;padding:7px}article button{border:0;text-align:left;white-space:normal;overflow-wrap:anywhere;flex:1;font-size:15px;padding:4px}input[type=checkbox]{width:19px;height:19px;accent-color:#147568;flex:none;cursor:pointer}h3{font-size:13px;margin:16px 0 6px;color:#466461}del{color:#687c78}b{color:#bd4421;font-size:12px}dialog{border:0;border-radius:16px;width:min(94%,390px);color:inherit}dialog::backdrop{background:#142d3055}label{display:block;margin:10px 0;font-size:13px}label>* ,#query{display:block;width:100%;margin-top:4px}footer{margin:16px 0;flex-wrap:wrap}#info{margin:14px 0}progress{width:100%;accent-color:#14675c;height:7px}summary{cursor:pointer}#warn{color:#ab3524}
 textarea{font:inherit;color:inherit;border:1px solid #d7e1de;background:white;padding:8px;border-radius:9px;resize:vertical}p.note{white-space:pre-wrap;overflow-wrap:anywhere}
 
-#groupMode{width:100%;margin:8px 0 2px}#quickParent{margin:6px 0;color:#466461}#quickParent label{margin:6px 0}#quickParent input{width:100%}.parent{margin:10px 0 14px;padding:8px;background:#e7efed;border:1px solid #d7e1de;border-radius:13px}.parent-head{display:flex;gap:5px;align-items:center}.parent-toggle{flex:1;text-align:left;white-space:normal;background:transparent;border:0;padding:4px;font-weight:bold;overflow-wrap:anywhere}.parent-head .small-action{padding:4px 7px;font-size:12px}.parent progress{margin:3px 0;display:block}.parent .children{padding-left:9px}.parent .children article{margin:6px 0 0}.parent-status{font-size:11px;color:#14675c;margin:2px 0}.parent-complete .parent-toggle{color:#66807b}.tagline{font-size:11px;color:#526b65;overflow-wrap:anywhere}
-#orderTools{margin:8px 0}#orderScope{width:100%}.grip{cursor:grab;color:#46746e;padding:6px 2px;font-size:19px;user-select:none}.position{width:48px;text-align:center;padding:6px 2px;font-size:14px}.dropHere{outline:2px solid #147568}.parent-head{flex-wrap:wrap}.parent-toggle{min-width:90px}.position:focus{outline:2px solid #147568}
-[hidden]{display:none!important}#accessBadge{display:inline-block;font-size:12px;color:#14675c;background:#e4f0ec;border-radius:8px;padding:3px 8px}#shareMode{width:100%;margin:4px 0}#shareLabel{display:flex;align-items:center;gap:7px;background:#edf5f2;border:1px solid #d1e5df;border-radius:8px;padding:8px}#shareLabel input{margin:0;flex:none}p.sharetag{font-weight:600;font-size:11px;color:#14675c}.readonly input[type=checkbox]{opacity:1;cursor:default}.readonly dialog input:disabled,.readonly dialog select:disabled,.readonly dialog textarea:disabled{color:#203938;opacity:1;background:#f4f6f5}dialog{max-height:90vh;overflow:auto}
-</style><link rel="stylesheet" href="workspace.css?v=mobile-progress1">
-<section id=gate><h1>하루 업무노트</h1><p>WorkMemo · 이메일 로그인</p>
-<details id=settings><summary>이 PC의 연결 설정</summary>
-<label>Supabase 프로젝트 주소<input id=host placeholder="https://xxxxx.supabase.co"></label>
-<label>공개 키<input id=pub placeholder="sb_publishable_…"></label></details>
+[hidden]{display:none!important}#accessBadge{display:inline-block;color:#14675c;font-size:12px}dialog{max-height:90vh;overflow:auto}
+</style>
+<link rel="stylesheet" href="workspace.css?v=mobile-progress1">
+</head>
+<body>
+<section id=gate><h1>피엔디산업 업무관리</h1><p>이메일로 로그인하세요.</p>
 <label>이메일<input type=email id=mail autocomplete=username></label>
 <label>비밀번호<input type=password id=pw autocomplete=current-password></label>
 <button class=on id=login>로그인</button> <button type=button id=publicStaffButton>로그인 없이 피엔디산업 일정 현황 확인하기</button><details id=reset><summary style="margin-top:16px">처음 비밀번호 설정 · 재설정</summary>
@@ -19,114 +22,15 @@ textarea{font:inherit;color:inherit;border:1px solid #d7e1de;background:white;pa
 <section id=recoveryPanel hidden><label>새 비밀번호 (12자 이상)<input type=password id=newPass autocomplete=new-password></label>
 <label>새 비밀번호 확인<input type=password id=repeatPass autocomplete=new-password></label>
 <button class=on id=setPass>비밀번호 설정</button><button id=cancelRecovery>취소</button></section></details><p id=msg role=alert></p></section>
-<section hidden id=desk><footer><button id=sync>새로고침</button><button id=logout>로그아웃</button></footer><p id=state role=status></p><span id=accessBadge></span>
-<div id="workspace-nav" aria-label="업무 관리 메뉴"></div><section id="memo-panel"><header><h1>하루 업무노트</h1><button id=expand>상세 보기</button></header>
-<div id=info></div><form id=quick><input id=task placeholder="새 업무 입력 후 Enter" required autocomplete=off><button>＋ 추가</button></form>
-<details id=quickParent><summary>상위 업무 지정 (선택)</summary><label>프로젝트<input id=quickProject list=projectList placeholder="기존 이름 선택 또는 새 이름 입력"></label><label>업무 유형<input id=quickCategory list=categoryList placeholder="기존 이름 선택 또는 새 이름 입력"></label></details>
-<datalist id=projectList></datalist><datalist id=categoryList></datalist>
-<p id=warn role=alert></p>
-<nav><button id=current>진행 목록</button><button id=archive>완료 이력</button></nav>
-<select id=groupMode aria-label="업무 분류 기준"><option value=manual>내가 정한 순서</option><option value=category selected>업무 유형별</option><option value=project>프로젝트별</option><option value=priority>우선순위별 (기존 보기)</option></select>
-<div id=orderTools hidden><select id=orderScope aria-label="순서 지정 범위"><option value=global>전체 업무</option><option value=project>프로젝트별</option><option value=category>업무 유형별</option></select><p>긴급 업무는 1·2·3, 여유 업무는 A·B·C 순서로 표시됩니다. ⠿를 끌거나 순위를 입력하세요.</p></div>
-<input id=query placeholder="업무명 · 프로젝트 · 유형 · 날짜 검색" style="display:none">
-<main></main>
-<details id=adminHelp><summary>기록 관리 · 사용법</summary><p>업무명을 누르면 지시 시각, 요청자, 마감과 상태를 수정할 수 있습니다. 체크를 풀면 완료 시각이 지워지고 진행 목록으로 돌아갑니다. 날짜와 시간은 PC 기준입니다. 기존 기록의 확인되지 않은 시각은 미확인으로 표시합니다. 상세 보기에서 업무별 세부사항을 확인할 수 있습니다. 프로젝트와 업무 유형을 각각 지정하거나 비워 둘 수 있습니다. 상위 업무는 하위 업무가 모두 완료되면 자동으로 완료되며, 하위 업무가 다시 진행되면 자동으로 진행 중으로 바뀝니다. 상위 업무의 이름은 하위 업무를 추가할 때 만들거나 바꿀 수 있습니다. 업무메모는 관리자 전용입니다.</p><p>동기화는 온라인에서 작동합니다. 백업은 이 PC에 저장됩니다.</p>
-<footer><button id=backup>백업 저장</button><button id=restore>첫 기록 가져오기</button><input type=file id=file hidden accept=".json"></footer></details>
-<dialog id=edit><h1>업무 상세</h1><label>업무명<input id=titleBox></label><label>상위 업무 · 프로젝트<input id=editProject list=projectList placeholder="미지정 가능"></label><label>상위 업무 · 업무 유형<input id=editCategory list=categoryList placeholder="미지정 가능"></label><label>세부사항<textarea id=noteBox rows=4 placeholder="규격, 수량, 전달사항, 요청 내용"></textarea></label><label>업무 지시 일시 (미확인 시 비워두기)<input type=datetime-local id=start></label><label>요청자<input id=person></label><label>처리 순서<select id=priority><option>진행 중</option><option>긴급</option><option>일반</option><option>회신 대기</option><option>추후 진행</option></select></label><label>마감 일시<input type=datetime-local id=due></label><label id=endLabel>완료 일시 (미확인 시 비워두기)<input type=datetime-local id=end></label><footer><button id=save class=on>저장</button><button id=closeEdit onclick="edit.close()">취소</button></footer></dialog></section><section id="workspace-panel" hidden></section>
-</section><script>
-const $=s=>document.getElementById(s), key='daily-work-v1:'+location.pathname, now=()=>{let d=new Date;return new Date(+d-d.getTimezoneOffset()*60000).toISOString().slice(0,16)}, day=()=>now().slice(0,10), fmt=s=>String(s??'').replace('T',' '),dateFmt=s=>!s||s==='unknown'?'미확인':fmt(s),rank=['진행 중','긴급','일반','회신 대기']
-let data=[],raw,historyMode=false,wide=false,item,main=document.querySelector('main')
-let viewerOnly=false
-let session,base,api,rev,busy=false,readOnly=false,recoveryToken=null
-const collapsedParents=new Set()
-const groupLabel={manual:'내가 정한 순서',category:'업무 유형',project:'프로젝트',priority:'우선순위'}
-try{const saved=localStorage.getItem('work-memo-parent-view');if(saved in groupLabel)groupMode.value=saved}catch{}
-if(!['manual','category','project','priority'].includes(groupMode.value))groupMode.value='category'
-try{orderScope.value=localStorage.getItem('memo-order-scope')||'global'}catch{}
-if(!orderScope.value)orderScope.value='global'
-orderScope.onchange=()=>{try{localStorage.setItem('memo-order-scope',orderScope.value)}catch{}draw()}
-let dragging=null
-const arranging=()=>dragging||document.activeElement?.classList.contains('position')
-function moveOrder(list,source,n){
- const assigned=list.filter(x=>x.rank>0&&x!==source)
- if(n!==null){
-  for(const x of list)if(assigned.length<n-1&&x!==source&&!x.rank)assigned.push(x)
-  assigned.splice(n-1,0,source)
- }
- return new Map(assigned.map((x,i)=>[x,i+1]))
-}
-function orderMark(i,style){
- if(style!=='letter')return String(i+1)
- let n=i+1,out=''
- while(n){n--;out=String.fromCharCode(65+n%26)+out;n=Math.floor(n/26)}
- return out
-}
-function orderValue(value,style){
- if(style==='letter'){
-  const v=value.toUpperCase();if(!/^[A-Z]+$/.test(v))return null
-  let n=0;for(const c of v)n=n*26+c.charCodeAt(0)-64
-  return n
- }
- return /^\d+$/.test(value)?Number(value):null
-}
-function orderList(rows,key,groupField,style='number',allowSwitch=false){
- const groups=new Map()
- for(const t of rows){
-  const id=groupField?t[groupField]:t
-  if(!groups.has(id))groups.set(id,{id,rank:t[key]||0,rows:[]})
-  const entry=groups.get(id);entry.rows.push(t);if(t[key]>0)entry.rank=t[key]
- }
- const list=[...groups.values()].sort((a,b)=>(a.rank||Infinity)-(b.rank||Infinity))
- const index=new Map(list.map((x,i)=>[x.id,i]))
- function attach(row,holder,id,label){
-  const pos=index.get(id),source=list[pos]
-  if(!source)return
-  const grip=add(holder,'span','⠿');grip.className='grip';grip.draggable=true;grip.title='끌어서 순서 이동'
-  const box=add(holder,'input','');box.className='position';box.inputMode=allowSwitch?'text':style==='letter'?'text':'numeric';box.placeholder=style==='letter'?'A':'—';box.value=source.rank?orderMark(pos,style):'';box.setAttribute('aria-label',label+' 순서 (숫자 또는 영문)')
-  const original=box.value
-  async function move(from,n){
-   if(busy||!data.includes(from.rows[0])){draw();return}
-   const ranks=moveOrder(list,from,n),updated=new Map()
-   for(const entry of list)for(const t of entry.rows)updated.set(t,ranks.get(entry)||0)
-   await commit(data.map(t=>updated.has(t)?{...t,[key]:updated.get(t)}:t))
-  }
-  async function switchStyle(targetStyle,n){
-   const task=source.rows[0],targetLater=targetStyle==='letter',scope=key.replace('order_','')
-   const sameScope=x=>scope==='global'||x[scope]===task[scope]
-   const peers=data.filter(x=>!x.end&&x!==task&&sameScope(x))
-   const target=peers.filter(x=>(x.later==='yes')===targetLater)
-   if(n<1||n>target.length+1){box.value=original;alert(targetStyle==='letter'?'A부터 '+orderMark(target.length,'letter')+'까지 입력하세요.':'1부터 '+(target.length+1)+'까지 입력하세요.');return}
-   const assigned=target.filter(x=>x[key]>0).sort((a,b)=>a[key]-b[key]),loose=target.filter(x=>!x[key])
-   while(assigned.length<n-1&&loose.length)assigned.push(loose.shift())
-   assigned.splice(n-1,0,task)
-   const targetRanks=new Map(assigned.map((x,i)=>[x,i+1]))
-   const old=peers.filter(x=>(x.later==='yes')!==targetLater&&x[key]>0).sort((a,b)=>a[key]-b[key])
-   const oldRanks=new Map(old.map((x,i)=>[x,i+1]))
-   await commit(data.map(x=>x===task?{...x,later:targetLater?'yes':'no',[key]:targetRanks.get(x)}:targetRanks.has(x)?{...x,[key]:targetRanks.get(x)}:oldRanks.has(x)?{...x,[key]:oldRanks.get(x)}:x))
-  }
-  box.onfocus=()=>box.select()
-  box.onkeydown=ev=>{if(ev.key==='Escape')box.value=original;if(['Escape','Enter'].includes(ev.key)){ev.preventDefault();box.blur()}}
-  box.onchange=()=>{
-   const v=box.value.trim().toUpperCase();if(v===original)return
-   if(!v){move(source,null);return}
-   const typedStyle=/^\d+$/.test(v)?'number':/^[A-Z]+$/.test(v)?'letter':''
-   const n=typedStyle?orderValue(v,typedStyle):null
-   if(!typedStyle||!n){box.value=original;alert('숫자 또는 영문 순위를 입력하세요.');return}
-   if(allowSwitch&&typedStyle!==style){switchStyle(typedStyle,n);return}
-   if(n>list.length){box.value=original;alert(style==='letter'?'A부터 '+orderMark(list.length-1,'letter')+'까지 입력하세요.':'1부터 '+list.length+'까지 입력하세요.');return}
-   move(source,n)
-  }
-  grip.ondragstart=ev=>{if(busy){ev.preventDefault();return}dragging={list,source};ev.dataTransfer.setData('text/plain','memo-order');ev.dataTransfer.effectAllowed='move'}
-  grip.ondragend=()=>{dragging=null;document.querySelectorAll('.dropHere').forEach(n=>n.classList.remove('dropHere'))}
-  row.ondragover=ev=>{if(dragging?.list!==list)return;ev.preventDefault();ev.stopPropagation();row.classList.add('dropHere')}
-  row.ondragleave=()=>row.classList.remove('dropHere')
-  row.ondrop=ev=>{if(dragging?.list!==list)return;ev.preventDefault();ev.stopPropagation();row.classList.remove('dropHere');const from=dragging.source;dragging=null;if(from!==source)move(from,pos+1)}
- }
- return {attach,position:id=>index.get(id)??Infinity}
-}
-groupMode.onchange=()=>{try{localStorage.setItem('work-memo-parent-view',groupMode.value)}catch{}draw()}
-
-host.value='https://kixdwmfewvbiwwcrbzmx.supabase.co';pub.value='sb_publishable_9ATHhB-1Q3hO-1mo_9aHWg_j1M6pRTq';settings.hidden=true
+<section id="desk" hidden>
+<footer><button id="sync">새로고침</button><button id="logout">로그아웃</button></footer>
+<p id="state" role="status"></p><span id="accessBadge"></span>
+<div id="workspace-nav" aria-label="업무 관리 메뉴"></div>
+<section id="workspace-panel"></section>
+</section>
+<script>
+const base='https://kixdwmfewvbiwwcrbzmx.supabase.co',api='sb_publishable_9ATHhB-1Q3hO-1mo_9aHWg_j1M6pRTq';
+let session,busy=false,recoveryToken=null;
 async function request(path,body,method=body?'POST':'GET'){
  const headers={apikey:api,'Content-Type':'application/json'}
  if(path.startsWith('/rest')&&session){headers.Authorization='Bearer '+session.access_token;headers.Prefer='return=representation'}
@@ -134,7 +38,6 @@ async function request(path,body,method=body?'POST':'GET'){
  if(!r.ok)throw Error(String(r.status))
  return r.json()
 }
-const table='/rest/v1/memo_v2', staffTable='/rest/v1/workspace_shared_v1'
 async function token(){
  if(Date.now()>session.until-90000)await authenticate('refresh_token',{refresh_token:session.refresh_token})
 }
@@ -142,42 +45,57 @@ async function authenticate(mode,payload){
  let s=await request('/auth/v1/token?grant_type='+mode,payload)
  session={...s,until:Date.now()+s.expires_in*1000}
 }
-function lock(on){busy=on;main.inert=quick.inert=quickParent.inert=on;save.disabled=restore.disabled=logout.disabled=sync.disabled=on}
-function stamp(){state.textContent='동기화 확인 · '+new Date().toLocaleTimeString('ko-KR')}
-function configureRole(){
- accessBadge.textContent=viewerOnly?'직원 · 조회 전용':'관리자 · 전체 관리'
- quick.hidden=quickParent.hidden=adminHelp.hidden=viewerOnly
+const staffTable='/rest/v1/workspace_shared_v1';
+function lock(on){
+ busy=on;
+ sync.disabled=logout.disabled=on;
 }
-async function read(initial=false){
- if(viewerOnly)return
- let rows=await request(table+'?select=rev')
- if(rows.length!==1)throw Error('row')
- if(rows[0].rev!==rev||initial){
-  const [row]=await request(table+'?select=rev,items')
-  if(!row||!Array.isArray(row.items))throw Error('row')
-  data=row.items;rev=row.rev;draw()
+function openDesk(publicView=false){
+ gate.hidden=true;
+ desk.hidden=false;
+ if(publicView){
+  logout.textContent='로그인 화면';
+  sync.hidden=true;
  }
- stamp()
 }
 login.onclick=async()=>{
- if(login.disabled)return
- base=host.value.trim().replace(/\/$/,'');api=pub.value.trim()
- if(!/^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(base)||!/^sb_publishable_[\w-]+$/.test(api)){settings.open=true;msg.textContent='프로젝트 URL과 공개 키를 확인하세요.';return}
- login.disabled=true;msg.textContent='연결 중…'
+ if(login.disabled)return;
+ login.disabled=true;
+ msg.textContent='연결 중…';
  try{
- await authenticate('password',{email:mail.value.trim(),password:pw.value})
- pw.value=''
- const [access,staffAccess]=await Promise.all([request('/rest/v1/workspace_v1?select=owner'),request(staffTable+'?select=rev')])
- const admin=access.length===1&&access[0].owner===session.user.id&&staffAccess.length===0
- const staff=access.length===0&&staffAccess.length===1
- if(!admin&&!staff){session=null;msg.textContent='접근 권한이 없습니다. 관리자에게 계정 승인을 요청하세요.';return}
- viewerOnly=readOnly=staff;configureRole()
- if(staff){data=[];rev=null;await window.openSharedView()}
- else await read(true)
- gate.hidden=true;desk.hidden=false;if(!viewerOnly)task.focus()
- }catch(e){msg.textContent=session?'저장소 연결 실패 · SQL 설정과 네트워크를 확인하세요.':'로그인 실패 · 계정과 연결 설정을 확인하세요.';session=null}
- finally{login.disabled=false}
-}
+  await authenticate('password',{email:mail.value.trim(),password:pw.value});
+  pw.value='';
+  const [access,staffAccess]=await Promise.all([
+   request('/rest/v1/workspace_v1?select=owner'),
+   request(staffTable+'?select=rev')
+  ]);
+  const admin=access.length===1&&access[0].owner===session.user.id&&staffAccess.length===0;
+  const staff=access.length===0&&staffAccess.length===1;
+  if(!admin&&!staff){
+   session=null;
+   msg.textContent='접근 권한이 없습니다. 관리자에게 계정 승인을 요청하세요.';
+   return;
+  }
+  accessBadge.textContent=staff?'직원 · 조회 전용':'관리자 · 전체 관리';
+  openDesk();
+  if(staff)await window.openSharedView();
+  else await window.openOfficeView();
+ }catch{
+  msg.textContent=session?'회사 저장소에 연결하지 못했습니다. 잠시 후 다시 시도하세요.':'로그인에 실패했습니다. 이메일과 비밀번호를 확인하세요.';
+  session=null;
+  desk.hidden=true;
+  gate.hidden=false;
+ }finally{
+  login.disabled=false;
+ }
+};
+publicStaffButton.onclick=async()=>{
+ if(login.disabled||recoveryToken)return;
+ window.publicStaff=true;
+ accessBadge.textContent='공개 · 조회 전용';
+ openDesk(true);
+ await window.openSharedView();
+};
 const recoverySite='https://8503dbswls-lab.github.io/work-memo/'
 function setRecoveryMode(on){
  recoveryPanel.hidden=!on;sendCode.hidden=on;login.disabled=on;pw.disabled=on
@@ -198,7 +116,7 @@ sendCode.onclick=async()=>{
  if(!email||!mail.checkValidity()){msg.textContent='위에 이메일을 입력하세요.';return}
  sendCode.disabled=true;msg.textContent='메일 요청 중…'
  try{
-  const r=await fetch(host.value+'/auth/v1/recover?redirect_to='+encodeURIComponent(recoverySite),{method:'POST',headers:{apikey:pub.value,'Content-Type':'application/json'},body:JSON.stringify({email}),signal:AbortSignal.timeout(15000)})
+  const r=await fetch(base+'/auth/v1/recover?redirect_to='+encodeURIComponent(recoverySite),{method:'POST',headers:{apikey:api,'Content-Type':'application/json'},body:JSON.stringify({email}),signal:AbortSignal.timeout(15000)})
   if(!r.ok)throw Error(String(r.status))
   msg.textContent='메일함에서 최신 비밀번호 설정 링크를 확인하세요.'
  }catch(e){msg.textContent=e.message==='429'?'요청 한도에 도달했습니다. 잠시 후 시도하세요.':'메일 요청 실패 · 이메일과 연결을 확인하세요.'}
@@ -208,12 +126,12 @@ setPass.onclick=async()=>{
  if(!recoveryToken)return
  if(newPass.value.length<12||newPass.value!==repeatPass.value){msg.textContent='12자 이상의 비밀번호를 두 번 동일하게 입력하세요.';return}
  setPass.disabled=cancelRecovery.disabled=true;msg.textContent='비밀번호 설정 중…'
- const headers={apikey:pub.value,Authorization:'Bearer '+recoveryToken,'Content-Type':'application/json'}
+ const headers={apikey:api,Authorization:'Bearer '+recoveryToken,'Content-Type':'application/json'}
  try{
-  const r=await fetch(host.value+'/auth/v1/user',{method:'PUT',headers,body:JSON.stringify({password:newPass.value}),signal:AbortSignal.timeout(15000)})
+  const r=await fetch(base+'/auth/v1/user',{method:'PUT',headers,body:JSON.stringify({password:newPass.value}),signal:AbortSignal.timeout(15000)})
   if(!r.ok)throw Error(String(r.status))
   const user=await r.json();if(user.email)mail.value=user.email
-  try{await fetch(host.value+'/auth/v1/logout?scope=local',{method:'POST',headers,signal:AbortSignal.timeout(5000)})}catch{}
+  try{await fetch(base+'/auth/v1/logout?scope=local',{method:'POST',headers,signal:AbortSignal.timeout(5000)})}catch{}
   recoveryToken=null;newPass.value=repeatPass.value=pw.value='';setRecoveryMode(false);reset.open=false
   msg.textContent='설정 완료. 새 비밀번호로 로그인하세요.'
  }catch{msg.textContent='설정 실패 · 인증 링크가 만료되었거나 비밀번호 조건을 확인해야 합니다.'}
@@ -221,147 +139,8 @@ setPass.onclick=async()=>{
 }
 cancelRecovery.onclick=()=>{recoveryToken=null;newPass.value=repeatPass.value='';setRecoveryMode(false);msg.textContent=''}
 pw.onkeydown=e=>{if(e.key==='Enter')login.click()}
-logout.onclick=async()=>{if(session){try{await fetch(base+'/auth/v1/logout?scope=local',{method:'POST',headers:{apikey:api,Authorization:'Bearer '+session.access_token},signal:AbortSignal.timeout(5000)})}catch{}}session=null;data=[];location.reload()}
-function memoEditing(){
- const focused=document.activeElement;
- return edit.open||quickParent.open||Boolean(focused?.matches('input, textarea, select')&&document.getElementById('memo-panel').contains(focused));
-}
-async function refresh(){
- if(viewerOnly||arranging()||!session||busy||memoEditing()||desk.hidden)return
- lock(true)
- try{await token();await read()}catch{if(readOnly){data=[];rev=null;if(edit.open)edit.close();draw()}state.textContent='연결 실패 · 최신 상태 미확인. 새로고침 또는 다시 로그인하세요.'}
- finally{lock(false)}
-}
-sync.onclick=()=>window.publicStaff?location.reload():refresh()
-publicStaffButton.onclick=async()=>{
- if(login.disabled||recoveryToken)return
- base=host.value.trim();api=pub.value.trim();window.publicStaff=true
- viewerOnly=readOnly=true;configureRole()
- accessBadge.textContent='공개 · 조회 전용';logout.textContent='로그인 화면';sync.hidden=true
- gate.hidden=true;desk.hidden=false;await window.openSharedView()
-}
-setInterval(()=>{if(!document.hidden)refresh()},20000)
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()})
-async function commit(next){
- if(readOnly||viewerOnly||busy||!session)return false
- lock(true);state.textContent='저장 중…';warn.textContent=''
- try{
- await token()
- let rows=await request(table+'?rev=eq.'+rev,{rev:crypto.randomUUID(),items:next},'PATCH')
- if(!rows.length){await read();edit.close();warn.textContent='다른 PC에서 변경되어 최신 목록을 불러왔어요. 방금 수정은 다시 입력하세요.';alert(warn.textContent);return false}
- rev=rows[0].rev;data=rows[0].items;stamp();draw();return true
- }catch{state.textContent='저장 확인 실패 · 새로고침 후 확인하세요.';draw();alert(state.textContent);return false}
- finally{lock(false)}
-}
-window.onbeforeunload=e=>{if(busy&&state.textContent==='저장 중…'){e.preventDefault();e.returnValue=''}}
-function add(parent,tag,value){let e=document.createElement(tag);e.textContent=value;parent.append(e);return e}
-function change(t){item=t;titleBox.value=t.name;start.value=t.start;person.value=t.person;editProject.value=t.project||'';editCategory.value=t.category||'';noteBox.value=t.note||'';priority.value=t.later==='yes'?'추후 진행':t.priority;due.value=t.due;end.value=t.end==='unknown'?'':t.end;endLabel.style.display=t.end?'block':'none';save.hidden=readOnly;closeEdit.textContent=readOnly?'닫기':'취소';for(const el of [titleBox,editProject,editCategory,noteBox,start,person,priority,due ,end])el.disabled=readOnly;edit.showModal()}
-save.onclick=async()=>{if(readOnly)return;if(!titleBox.value.trim()||(item.end&&start.value&&end.value&&end.value<start.value))return alert('업무명과 지시·완료 순서를 확인하세요.');if(await commit(data.map(t=>t===item?{...t,...(t.project!==editProject.value.trim()?{order_project:0,parentOrder_project:0}:{}),...(t.category!==editCategory.value.trim()?{order_category:0,parentOrder_category:0}:{}),name:titleBox.value.trim(),note:noteBox.value.trim(),project:editProject.value.trim(),category:editCategory.value.trim(),start:start.value,person:person.value,priority:priority.value==='추후 진행'?'일반':priority.value,later:priority.value==='추후 진행'?'yes':'',due:due.value,end:t.end?(end.value||'unknown'):''}:t)))edit.close()}
-quick.onsubmit=async e=>{e.preventDefault();if(readOnly||!task.value.trim())return;historyMode=false;query.value='';if(await commit([...data,{name:task.value.trim(),start:now(),person:'',priority:'일반',note:'',shared:'no',project:quickProject.value.trim(),category:quickCategory.value.trim(),later:'',due:'',end:''}])){task.value='';quickProject.value=quickCategory.value='';quickParent.open=false}task.focus()}
-function draw(){
- const x=window.scrollX,y=window.scrollY
- try{drawMemo()}finally{if(window.scrollX!==x||window.scrollY!==y)window.scrollTo({left:x,top:y,behavior:'instant'})}
-}
-function drawMemo(){
-const manual=!readOnly&&groupMode.value==='manual'&&!historyMode,mode=manual?orderScope.value:groupMode.value, group=mode==='project'||mode==='category'
-const open=data.filter(t=>!t.end),closed=data.filter(t=>t.end).sort((a,b)=>b.end.localeCompare(a.end)),today=closed.filter(t=>t.end.startsWith(day()))
-orderTools.hidden=!manual
-const needle=query.value.trim().toLowerCase(), matches=t=>!needle||Object.values(t).map(fmt).join(' ').toLowerCase().includes(needle)
-const sortTasks=(a,b)=>Number(!!a.end)-Number(!!b.end)||Number(a.later==='yes')-Number(b.later==='yes')||rank.indexOf(a.priority)-rank.indexOf(b.priority)||(a.due||'z').localeCompare(b.due||'z')
-for(const [field,list] of [['project',projectList],['category',categoryList]]){
- list.replaceChildren();for(const n of [...new Set(data.map(t=>t[field]).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ko'))){let o=add(list,'option','');o.value=n}
-}
-info.textContent=day()+'　·　남은 일 '+open.length+'　·　오늘 완료 '+today.length
-if(group){let groups=new Map;for(const t of data){if(t[mode]){if(!groups.has(t[mode]))groups.set(t[mode],[]);groups.get(t[mode]).push(t)}}const complete=[...groups.values()].filter(g=>g.every(t=>t.end)).length;info.textContent+='　·　상위 '+complete+'/'+groups.size+' 완료'}
-current.className=historyMode?'':'on';archive.className=historyMode?'on':''
-query.style.display=wide||historyMode?'block':'none';expand.textContent=wide?'간단히':'상세 보기'
-main.replaceChildren()
-const ordering=!readOnly&&manual&&!needle
-orderTools.querySelector('p').textContent=needle?'검색어를 지우면 순서를 변경할 수 있습니다.':'긴급 업무는 1·2·3, 여유 업무는 A·B·C 순서입니다. ⠿를 끌거나 순위를 입력하세요.'
-const pools=new Map()
-function pool(t){
- const name=group?t[mode]||'':'',later=t.later==='yes',id=name+'|'+(later?'later':'urgent')
- if(!pools.has(id))pools.set(id,orderList(open.filter(x=>(!group||(x[mode]||'')===name)&&((x.later==='yes')===later)),'order_'+mode,null,later?'letter':'number',true))
- return pools.get(id)
-}
-const customSort=(a,b)=>manual?(Number(!!a.end)-Number(!!b.end)||Number(a.later==='yes')-Number(b.later==='yes')||pool(a).position(a)-pool(b).position(b)||sortTasks(a,b)):sortTasks(a,b)
-function taskRow(parent,t){
- let row=add(parent,'article',''),c=add(row,'input','');c.type='checkbox';c.checked=!!t.end;c.disabled=readOnly;c.setAttribute('aria-label',t.name+' 완료')
- c.onchange=()=>{if(readOnly){c.checked=!!t.end;return}if(!t.end&&t.start&&now()<t.start){c.checked=false;return alert('지시 시각이 현재보다 늦습니다.')}commit(data.map(x=>x===t?{...x,end:t.end?'':now(),order_global:0,order_project:0,order_category:0,parentOrder_project:0,parentOrder_category:0}:x))}
- if(ordering&&!t.end)pool(t).attach(row,row,t,t.name)
- let btn=add(row,'button','');btn.onclick=()=>change(t)
- add(btn,t.end?'del':'span',t.name)
- const tags=mode==='project'?[t.category]:mode==='category'?[t.project]:[t.project,t.category]
- if(tags.filter(Boolean).length)add(btn,'p',tags.filter(Boolean).join(' · ')).className='tagline'
- if(!t.end&&t.priority==='긴급')add(btn,'b','긴급')
- if(!t.end&&t.priority==='회신 대기')add(btn,'p','회신 대기')
- if(!t.end&&t.later==='yes')add(btn,'p','추후 진행')
- if(!t.end&&t.due)add(btn,t.due<=now()?'b':'p',(t.due<=now()?'  기한 도래 · ':'마감 ')+fmt(t.due))
- if(wide||t.end)add(btn,'p','지시 '+dateFmt(t.start)+(t.person?' · '+t.person:''))
- if(t.end)add(btn,'p','완료 '+dateFmt(t.end))
- if(wide&&t.note)add(btn,'p',t.note).className='note'
-}
-function renameGroup(field,name){
- if(readOnly)return
- const n=prompt('상위 업무 이름 변경',name);if(n===null||!n.trim()||n.trim()===name)return
- if(data.some(t=>t[field]===n.trim())&&!confirm('같은 이름의 상위 업무가 있습니다. 두 그룹을 합칠까요?'))return
- commit(data.map(t=>t[field]===name?{...t,[field]:n.trim()}:t))
-}
-function renderTaskList(parent,items,scope){
- const sorted=[...items].sort(scope==='progress'?customSort:(a,b)=>b.end.localeCompare(a.end))
- if(!manual||scope!=='progress'){sorted.forEach(t=>taskRow(parent,t));return}
- const later=t=>!t.end&&t.later==='yes'
- sorted.filter(t=>!later(t)).forEach(t=>taskRow(parent,t))
- const deferred=sorted.filter(later)
- if(deferred.length){
-  const heading=add(parent,'h3','추후 일정 · '+deferred.length)
-  heading.style.borderTop='1px solid currentColor'
-  heading.style.paddingTop='0.65rem'
-  deferred.forEach(t=>taskRow(parent,t))
- }
-}
-function grouped(parent,list,scope){
- const map=new Map;for(const t of list.filter(matches)){const k=t[mode]||'';if(!map.has(k))map.set(k,[]);map.get(k).push(t)}
- let pairs=[...map.entries()].sort((a,b)=>sortTasks([...a[1]].sort(sortTasks)[0],[...b[1]].sort(sortTasks)[0])||(a[0]||'￿').localeCompare(b[0]||'￿','ko'))
- const parents=orderList(open.filter(t=>t[mode]),'parentOrder_'+mode,mode)
- if(manual&&scope==='progress')pairs.sort(([a],[b])=>parents.position(a)-parents.position(b))
- for(const [name,items] of pairs){
-  if(!name){add(parent,'h3','상위 업무 미지정');renderTaskList(parent,items,scope);continue}
-  const all=data.filter(t=>t[mode]===name),count=all.filter(t=>t.end).length,done=count===all.length
-  const card=add(parent,'section','');card.className='parent'+(done?' parent-complete':'')
-  const head=add(card,'div','');head.className='parent-head';if(ordering&&scope==='progress')parents.attach(card,head,name,name)
-  const key=JSON.stringify([mode,scope,name]);let hidden=collapsedParents.has(key)&&!needle
-  const toggle=add(head,'button',(hidden?'▸ ':'▾ ')+name);toggle.className='parent-toggle';toggle.setAttribute('aria-expanded',String(!hidden))
-  if(!readOnly&&!historyMode){let plus=add(head,'button','＋ 하위');plus.className='small-action';plus.onclick=()=>{quickParent.open=true;(mode==='project'?quickProject:quickCategory).value=name;task.focus()}}
-  if(!readOnly){let ren=add(head,'button','이름');ren.className='small-action';ren.onclick=()=>renameGroup(mode,name)}
-  const bar=add(card,'progress','');bar.max=all.length;bar.value=count;bar.setAttribute('aria-label',name+' 완료율')
-  let status=done?'완료':'진행 중'
-  if(done){const end=all.some(t=>t.end==='unknown')?'unknown':all.map(t=>t.end).sort().at(-1);status+=' · '+dateFmt(end)}
-  add(card,'p',(readOnly?'공유 업무 기준 · ':'')+status+' · '+count+'/'+all.length+' 완료 · '+Math.round(100*count/all.length)+'%').className='parent-status'
-  const children=add(card,'div','');children.className='children';children.hidden=hidden
-  renderTaskList(children,items,scope)
-  toggle.onclick=()=>{if(collapsedParents.has(key))collapsedParents.delete(key);else collapsedParents.add(key);draw()}
- }
-}
-function section(name,list,scope,allowGroup){
- list=list.filter(matches);if(!list.length)return
- add(main,'h3',name+'  ·  '+list.length)
- if(group&&allowGroup)grouped(main,list,scope);else list.forEach(t=>taskRow(main,t))
-}
-if(historyMode){let dated=closed.filter(t=>t.end!=='unknown');for(let date of new Set(dated.map(t=>t.end.slice(0,10))))section(date,dated.filter(t=>t.end.startsWith(date)),date,true);section('완료 일시 미확인',closed.filter(t=>t.end==='unknown'),'unknown',true)}
-else if(manual&&!group){section('진행 목록',open.filter(t=>t.later!=='yes').sort(customSort),'progress',false);section('추후 일정',open.filter(t=>t.later==='yes').sort(customSort),'later',false);section('오늘 완료',today,'today',false)}
-else if(group){
- const activeGroups=new Set(open.map(t=>t[mode]).filter(Boolean))
- const shownToday=today.filter(t=>!t[mode]||!activeGroups.has(t[mode]))
- const activeToday=today.filter(t=>t[mode]&&activeGroups.has(t[mode]))
- section('진행 목록',[...open,...activeToday],'progress',true);section('오늘 완료',shownToday,'today',true)
-}else{for(let r of rank)section(r,open.filter(t=>t.priority===r&&t.later!=='yes').sort((a,b)=>(a.due||'z').localeCompare(b.due||'z')),'progress',false);section('추후 진행',open.filter(t=>t.later==='yes'),'later',false);section('오늘 완료',today,'today',false)}
-if(!main.children.length)add(main,'h3',readOnly&&data.length===0?'아직 직원에게 공개된 업무가 없습니다.':query.value?'검색 결과가 없습니다.':historyMode?'완료한 업무가 여기에 쌓입니다.':'업무를 추가하면 여기에 표시됩니다.')
-}
-current.onclick=()=>{historyMode=false;query.value='';draw()};archive.onclick=()=>{historyMode=true;query.value='';draw()};expand.onclick=()=>{wide=!wide;query.value='';draw()};query.oninput=draw
-backup.onclick=()=>{if(readOnly)return;let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));a.download='업무노트-'+day()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}
-restore.onclick=()=>{if(!readOnly)file.click()};file.onchange=async()=>{if(readOnly)return;try{let before=rev;let list=JSON.parse(await file.files[0].text());if(!Array.isArray(list)||!list.every(t=>['name','person','start','end','due'].every(k=>typeof t[k]==='string')&&rank.includes(t.priority)&&(t.note===undefined||typeof t.note==='string')&&(t.later===undefined||typeof t.later==='string')&&(t.project===undefined||typeof t.project==='string')&&(t.category===undefined||typeof t.category==='string')))throw Error();file.value='';if(before!==rev||busy)return alert('새로고침 후 다시 시도하세요.');if(data.length)return alert('기존 기록 보호를 위해 빈 계정에서만 가져올 수 있습니다.');if(confirm('클라우드에 백업 '+list.length+'건을 올릴까요?'))commit(list.map(t=>({...t,shared:'no'})))}catch{alert('백업 파일을 확인하세요.')}file.value=''}
-draw();setInterval(()=>{if(!busy&&!memoEditing()&&!arranging())draw()},30000)
-</script><script src="workspace.js?v=purchase-mesh-damper1"></script></html>
-
-
+logout.onclick=async()=>{if(session){try{await fetch(base+'/auth/v1/logout?scope=local',{method:'POST',headers:{apikey:api,Authorization:'Bearer '+session.access_token},signal:AbortSignal.timeout(5000)})}catch{}}session=null;location.reload()}
+</script>
+<script src="workspace.js?v=separate-personal1"></script>
+</body>
+</html>
