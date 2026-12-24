@@ -4,8 +4,9 @@
 const nav = document.getElementById('workspace-nav'), panel = document.getElementById('workspace-panel');
 const viewing=()=>window.sharedReader===true;
 const companyRole=()=>window.workmemoCompanyRole;
-const factoryMode=()=>companyRole()==='field';
-const processAccess=()=>['owner','office','field'].includes(companyRole());
+const publicProcess=()=>window.publicStaff===true;
+const factoryMode=()=>publicProcess()||companyRole()==='field';
+const processAccess=()=>publicProcess()||['owner','office','field'].includes(companyRole());
 const officeProcessAccess=()=>['owner','office'].includes(companyRole());
 window.openSharedView=async()=>{
  window.sharedReader=true;
@@ -15,7 +16,7 @@ window.openSharedView=async()=>{
   edit.dataset.page='factory';
   nav.append(edit);
  }
- document.getElementById('state').textContent=window.publicStaff?'공개 일정현황':factoryMode()?'현장 계정 · 제조공정 관리':'직원 계정 · 조회 전용';
+ document.getElementById('state').textContent=publicProcess()?'공개 일정현황 · 제조공정 관리':factoryMode()?'현장 계정 · 제조공정 관리':'직원 계정 · 조회 전용';
  await navigate('dashboard')
 };
 const endpoint = '/rest/v1/workspace_v1', staffEndpoint='/rest/v1/workspace_shared_v1', printEndpoint='/rest/v1/field_print_log';
@@ -30,9 +31,10 @@ const processStatuses=[['waiting','대기'],['working','작업 중'],['done','�
 const statusText=Object.fromEntries(processStatuses);
 const processLabel=Object.fromEntries(processStages);
 const processStatePath='/rest/v1/workmemo_process_state';
+const publicProcessStatePath='/rest/v1/rpc/workmemo_public_process_state';
 const processEventPath='/rest/v1/workmemo_process_events';
 let processState=new Map(),processStateSignature='',processAvailable=false,processFetch=null,processSaving=false;
-let factorySelection='',processFeedback=null;
+let factorySelection='',processFeedback=null,publicActorName='';
 const clone = x => structuredClone(x);
 const e = (tag, txt, cls) => {const node=document.createElement(tag);if(txt!==undefined)node.textContent=String(txt);if(cls)node.className=cls;return node};
 const append=(p,...children)=>{p.append(...children);return p};
@@ -406,13 +408,16 @@ const stageStatus=(p,c,stage)=>processRecord(p,c,stage)?.status||
 
 function readProcessState(){
  if(processFetch)return processFetch;
- if(!processAccess()||!session)return Promise.resolve(false);
+ const publicMode=publicProcess();
+ if(!processAccess()||(!session&&!publicMode))return Promise.resolve(false);
  processFetch=(async()=>{
   try{
-   await token();
+   if(!publicMode)await token();
    const rows=[],limit=500;
+   const endpoint=publicMode?publicProcessStatePath:processStatePath;
+   const columns='event_id,project_id,product_id,stage,status,recorded_at'+(publicMode?'':',actor_name,entry_source');
    for(let offset=0;;offset+=limit){
-    const batch=await request(processStatePath+'?select=event_id,project_id,product_id,stage,status,actor_name,recorded_at&order=project_id.asc,product_id.asc,stage.asc&limit='+limit+'&offset='+offset);
+    const batch=await request(endpoint+'?select='+columns+'&order=project_id.asc,product_id.asc,stage.asc&limit='+limit+'&offset='+offset,undefined,'GET',publicMode);
     if(!Array.isArray(batch))throw Error('Invalid process records');
     rows.push(...batch);
     if(batch.length<limit)break;
@@ -433,19 +438,30 @@ function readProcessState(){
 }
 
 async function saveProcess(p,c,stage,status,redraw){
- if(processSaving||!processAvailable||!session||!processAccess()||!stageEnabled(c,stage))return;
+ const publicMode=publicProcess();
+ if(processSaving||!processAvailable||(!session&&!publicMode)||!processAccess()||!stageEnabled(c,stage))return;
  const event=processRecord(p,c,stage),previous=stageStatus(p,c,stage),key=productKey(p,c);
  if(status===previous)return;
+ const actor=publicActorName.trim();
+ if(publicMode&&(!actor||actor.length>70)){
+  processFeedback={key,text:'작업자 이름을 입력한 뒤 상태를 눌러 주세요.',error:true};
+  redraw();
+  document.getElementById('public-process-name')?.focus();
+  return;
+ }
  processSaving=true;
  processFeedback={key,text:processLabel[stage]+' 저장 중…',error:false};
  redraw();
  try{
   if(processFetch)await processFetch;
-  await token();
-  const result=await request('/rest/v1/rpc/workmemo_set_process_status',{
+  if(!publicMode)await token();
+  const inputValues={
    p_project_id:p.id,p_product_id:c.id,p_stage:stage,p_status:status,
    p_expected_status:previous,p_expected_event:event?.event_id??null
-  });
+  };
+  if(publicMode)inputValues.p_actor_name=actor;
+  const endpoint=publicMode?'/rest/v1/rpc/workmemo_public_set_process_status':'/rest/v1/rpc/workmemo_set_process_status';
+  const result=await request(endpoint,inputValues,'POST',publicMode);
   if(result.result==='conflict'){
    await readProcessState();
    processFeedback={key,text:'다른 화면에서 먼저 변경했습니다. 현재 상태를 확인한 뒤 다시 선택하세요.',error:true};
@@ -456,6 +472,8 @@ async function saveProcess(p,c,stage,status,redraw){
    processFeedback={key,text:processLabel[stage]+' · '+statusText[status]+' 저장 완료',error:false};
   }else if(result.result==='unchanged'){
    processFeedback={key,text:'현재 상태가 '+statusText[status]+'입니다.',error:false};
+  }else if(result.result==='invalid_name'){
+   processFeedback={key,text:'작업자 이름을 다시 확인해 주세요.',error:true};
   }else{
    throw Error('Process update failed');
   }
@@ -489,7 +507,10 @@ function processEditor(p,c,redraw){
    continue;
   }
   const current=stageStatus(p,c,stage),last=processRecord(p,c,stage);
-  if(last)mark.append(e('small',last.actor_name+' · '+changedAtText(last.recorded_at)));
+  if(last){
+   const actor=publicProcess()?'변경':last.actor_name+(last.entry_source==='public'?' (공개 입력)':'');
+   mark.append(e('small',actor+' · '+changedAtText(last.recorded_at)));
+  }
   const choices=e('div',undefined,'mfg-buttons');
   choices.setAttribute('role','group');
   choices.setAttribute('aria-label',label+' 상태');
@@ -507,16 +528,19 @@ function processEditor(p,c,redraw){
 }
 
 function processSummaryBtn(p,c){
- if(!officeProcessAccess()||!processTargets(p,c))return null;
+ const shipped=Boolean(c.dates?.ship);
+ if(p.cancelled)return null;
+ if(!officeProcessAccess())return shipped?pill('제조 100%','good'):null;
+ if(!shipped&&!processTargets(p,c))return null;
  const paint=paintStatus(c);
  const activeStages=processStages.filter(([stage])=>stage!=='paint'||paint!=='no');
  const completed=activeStages.filter(([stage])=>stageEnabled(c,stage)&&stageStatus(p,c,stage)==='done').length;
  const work=activeStages.filter(([stage])=>stageEnabled(c,stage)&&stageStatus(p,c,stage)==='working').map(([,label])=>label);
- const label=processAvailable?'제조 '+completed+'/'+activeStages.length+' 완료':'제조공정';
- const button=btn(label,()=>processDialog(p,c),'ws-process-summary');
+ const label=shipped?'제조 100%':processAvailable?'제조 '+completed+'/'+activeStages.length+' 완료':'제조공정';
+ const button=btn(label,()=>processDialog(p,c),'ws-process-summary'+(shipped?' ws-pill good':''));
  const box=append(e('div',undefined,'mfg-summary'),button);
- if(processAvailable&&work.length)box.append(e('small',work.join('·')+' 작업 중'));
- if(processAvailable&&paint==='unknown')box.append(e('small','도장 여부 확인 필요'));
+ if(!shipped&&processAvailable&&work.length)box.append(e('small',work.join('·')+' 작업 중'));
+ if(!shipped&&processAvailable&&paint==='unknown')box.append(e('small','도장 여부 확인 필요'));
  return box;
 }
 
@@ -527,15 +551,17 @@ function progressWithProcess(c,p){
 
 function processDialog(p,c){
  const d=dialog(childLabel(p,c)+' · 제조공정'),body=e('div');
- const redraw=()=>{if(d.open)body.replaceChildren(processEditor(p,c,redraw));};
- d.append(e('p',c.product+' · '+formatDate(p)),body);
+ const redraw=()=>{if(d.open&&processTargets(p,c))body.replaceChildren(processEditor(p,c,redraw));};
+ d.append(e('p',c.product+' · '+formatDate(p)));
+ if(c.dates?.ship)d.append(e('p','출고 완료 · 제조 진행률 100%','mfg-shipped'));
+ d.append(body);
  const historyPanel=e('div');
  const historyButton=btn('공정 변경 이력',async()=>{
   historyButton.disabled=true;
   try{
    await token();
-   const rows=await request(processEventPath+'?select=stage,previous_status,status,actor_name,recorded_at&project_id=eq.'+encodeURIComponent(p.id)+'&product_id=eq.'+encodeURIComponent(c.id)+'&order=recorded_at.desc&limit=20');
-   historyPanel.replaceChildren(rows.length?table(['공정','변경','기록자','일시'],rows.map(x=>[processLabel[x.stage],statusText[x.previous_status]+' → '+statusText[x.status],x.actor_name,changedAtText(x.recorded_at)])):empty('아직 기록된 공정 변경이 없습니다.'));
+   const rows=await request(processEventPath+'?select=stage,previous_status,status,actor_name,entry_source,recorded_at&project_id=eq.'+encodeURIComponent(p.id)+'&product_id=eq.'+encodeURIComponent(c.id)+'&order=recorded_at.desc&limit=20');
+   historyPanel.replaceChildren(rows.length?table(['공정','변경','기록자','일시'],rows.map(x=>[processLabel[x.stage],statusText[x.previous_status]+' → '+statusText[x.status],x.actor_name+(x.entry_source==='public'?' (공개 입력)':''),changedAtText(x.recorded_at)])):empty('아직 기록된 공정 변경이 없습니다.'));
   }catch{historyPanel.replaceChildren(empty('변경 이력을 불러오지 못했습니다.'));}
   finally{historyButton.disabled=false;}
  });
@@ -547,6 +573,14 @@ function factoryPage(){
  section('현황 수정');
  const products=sorted(db.projects).flatMap(p=>p.children.filter(c=>factoryTargets(p,c)).map(c=>({p,c,key:productKey(p,c)})));
  if(!products.length){panel.append(empty('생산요청서가 완료된 미출고 제품이 없습니다.'));return;}
+ if(publicProcess()){
+  const name=input(panel,'작업자 이름',publicActorName,'text',{placeholder:'수정 기록에 남길 이름'});
+  name.id='public-process-name';
+  name.className='mfg-public-name';
+  name.maxLength=70;
+  name.autocomplete='name';
+  name.oninput=()=>{publicActorName=name.value;};
+ }
  const entry=products.find(x=>x.key===factorySelection);
  const select=input(panel,'제조 상태를 바꿀 제품',entry?.key||'','text',{choices:[
   {value:'',label:'제품 선택'},
@@ -658,6 +692,7 @@ function navigate(next){
  for(const button of nav.children)button.classList.toggle('active',button.dataset.page===page);
  if(!revision)return load();
  render();
+  if(next==='factory')return load();
 }
 window.openOfficeView=()=>navigate('dashboard');
 for(const [key,label] of tabs){
@@ -1347,7 +1382,8 @@ function reviewDialog(){
 }
 setInterval(()=>{if(viewing()&&!document.hidden&&!popup&&!busy&&!loading)load()},60000);
 setInterval(async()=>{
- if(!processAccess()||!session||document.hidden||popup||busy||loading||processSaving
+ if(!processAccess()||(!session&&!publicProcess())||document.hidden||popup||busy||loading||processSaving
+    ||document.activeElement?.id==='public-process-name'
     ||!['factory','projects','dashboard'].includes(page))return;
  if(await readProcessState())render();
 },15000);

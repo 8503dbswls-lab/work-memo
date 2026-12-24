@@ -129,7 +129,7 @@ body.workspace-wide{max-width:1240px;padding:22px}
   font-size: 1rem;
   font-weight: 750;
 }
-.mfg-product-pick {
+.mfg-product-pick,.mfg-public-name {
   display: block;
   width: 100%;
   max-width: 620px;
@@ -181,6 +181,7 @@ body.workspace-wide{max-width:1240px;padding:22px}
 .mfg-progress-cell, .mfg-summary { display: grid; gap: 4px; }
 .mfg-summary { justify-items: start; }
 .mfg-summary small { font-weight: 650; color: #75440d; }
+.mfg-shipped { font-weight: 750; color: #14675c; }
 .ws-process-summary { min-height: 36px; }
 .ws-link-button { color: #863515; }
 @media (max-width: 540px) {

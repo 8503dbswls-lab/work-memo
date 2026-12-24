@@ -10,13 +10,13 @@ textarea{font:inherit;color:inherit;border:1px solid #d7e1de;background:white;pa
 
 [hidden]{display:none!important}#accessBadge{display:inline-block;color:#14675c;font-size:12px}dialog{max-height:90vh;overflow:auto}
 </style>
-<link rel="stylesheet" href="workspace.css?v=manufacturing-2">
+<link rel="stylesheet" href="workspace.css?v=manufacturing-public-3">
 </head>
 <body>
 <section id=gate><h1>피엔디산업 업무관리</h1><p>이메일로 로그인하세요.</p>
 <label>이메일<input type=email id=mail autocomplete=username></label>
 <label>비밀번호<input type=password id=pw autocomplete=current-password></label>
-<button class=on id=login>로그인</button> <button type=button id=publicStaffButton>로그인 없이 피엔디산업 일정 현황 확인하기</button><details id=reset><summary style="margin-top:16px">처음 비밀번호 설정 · 재설정</summary>
+<button class=on id=login>로그인</button> <button type=button id=publicStaffButton>공개 접속 · 일정 확인 / 현황 수정</button><details id=reset><summary style="margin-top:16px">처음 비밀번호 설정 · 재설정</summary>
 <p>위 이메일을 입력하고 비밀번호 설정 링크를 요청하세요. 받은 메일에서 링크를 누르면 이 사이트에서 새 비밀번호를 설정할 수 있습니다.</p>
 <button id=sendCode>비밀번호 설정 링크 받기</button>
 <section id=recoveryPanel hidden><label>새 비밀번호 (12자 이상)<input type=password id=newPass autocomplete=new-password></label>
@@ -91,7 +91,7 @@ login.onclick=async()=>{
 publicStaffButton.onclick=async()=>{
  if(login.disabled||recoveryToken)return;
  window.publicStaff=true;
- accessBadge.textContent='공개 · 조회 전용';
+ accessBadge.textContent='공개 · 일정 조회 / 제조공정 수정';
  openDesk(true);
  await window.openSharedView();
 };
@@ -140,6 +140,6 @@ cancelRecovery.onclick=()=>{recoveryToken=null;newPass.value=repeatPass.value=''
 pw.onkeydown=e=>{if(e.key==='Enter')login.click()}
 logout.onclick=async()=>{if(session){try{await fetch(base+'/auth/v1/logout?scope=local',{method:'POST',headers:{apikey:api,Authorization:'Bearer '+session.access_token},signal:AbortSignal.timeout(5000)})}catch{}}session=null;location.reload()}
 </script>
-<script src="workspace.js?v=manufacturing-2"></script>
+<script src="workspace.js?v=manufacturing-public-3"></script>
 </body>
 </html>
