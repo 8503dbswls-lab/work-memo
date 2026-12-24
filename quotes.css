@@ -19,11 +19,13 @@
 .qt-location-add { flex:none; min-height:44px; margin-top:2px; padding:6px 8px; font-size:.88rem; }
 .qt-location-panel { min-width:0; }
 .qt-list-record,.qt-heading { display:flex; align-items:center; justify-content:space-between; gap:10px; }
-.qt-list-record { padding:14px; margin:0; background:#fff; border:1px solid #d7e4e1; border-radius:11px; }
+.qt-list-record { padding:14px; margin:0; background:#fff; border:1px solid #d7e4e1; border-radius:11px; flex-wrap:wrap; }
 .qt-list-record > div { min-width:0; }
 .qt-list-record h3,.qt-place h3,.qt-item h4 { margin:0; font-size:1.08rem; }
 .qt-list-record small,.qt-doc-meta small { color:#526b65; font-variant-numeric:tabular-nums; }
 .qt-list-record button { flex:none; font-size:.9rem; border:1px solid #c7d8d4; padding:7px 9px; }
+.qt-list-actions { display:flex; flex-wrap:wrap; gap:6px; max-width:100%; }
+.qt-list-actions button { min-height:42px; }
 .qt-list-summary { display:grid; grid-template-columns:max-content minmax(0,1fr); gap:3px 8px; margin:6px 0 8px; }
 .qt-list-summary dt { font-weight:650; color:#31534b; }
 .qt-list-summary dd { margin:0; overflow-wrap:anywhere; }
@@ -64,8 +66,8 @@
 .qt-choice-group { padding:0; border:0; margin:0; min-inline-size:0; }
 .qt-choice-group legend { padding:0; margin-bottom:3px; font-weight:700; font-size:.94rem; }
 .qt-choice-row { display:flex; flex-wrap:wrap; gap:6px; }
-.qt-form .qt-choice { display:inline-flex; position:relative; margin:0; max-width:100%; cursor:pointer; }
-.qt-form .qt-choice > input { position:absolute; inset:0 auto auto 0; width:1px; height:1px; margin:0; opacity:0; }
+.qt-form .qt-choice,.qt-decision .qt-choice { display:inline-flex; position:relative; margin:0; max-width:100%; cursor:pointer; }
+.qt-form .qt-choice > input,.qt-decision .qt-choice > input { position:absolute; inset:0 auto auto 0; width:1px; height:1px; margin:0; opacity:0; }
 .qt-choice > span {
   display:flex; align-items:center; min-height:46px; padding:6px 10px; border:1px solid #b6cac4;
   border-radius:8px; background:white; color:#25413a; font-size:.99rem; font-weight:650; overflow-wrap:anywhere;
@@ -110,6 +112,17 @@
 .qt-resolved,.qt-pending { font-size:.85rem; font-weight:700; padding:3px 6px; border-radius:5px; }
 .qt-resolved { background:#e1f0e9; color:#1d5948; }
 .qt-pending { background:#fff1d9; color:#784600; }
+.qt-decision-context { color:#526b65; font-variant-numeric:tabular-nums; }
+.qt-review-summary,.qt-decision-note { margin:10px 0; border:1px solid #d7e4e1; border-radius:8px; padding:10px 12px; }
+.qt-review-summary { background:#f5f9f8; }
+.qt-review-summary h2 { margin:0; font-size:1.08rem; }
+.qt-review-items { list-style:none; margin:0; padding:0; }
+.qt-review-items li { border-top:1px solid #d7e4e1; padding:8px 0; overflow-wrap:anywhere; }
+.qt-review-items li:last-child { padding-bottom:0; }
+.qt-review-item-head { display:flex; justify-content:space-between; align-items:baseline; gap:8px; }
+.qt-review-item-head span { white-space:nowrap; font-weight:650; }
+.qt-review-items p,.qt-decision-note p { margin:4px 0 0; }
+.qt-decision .ws-actions button { min-height:44px; }
 @media (max-width:540px) {
   .qt-list-record { align-items:start; flex-wrap:wrap; }
   .qt-list-record button { min-height:42px; }
