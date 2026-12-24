@@ -767,12 +767,15 @@ function renderWorkspace(){
  if(page==='field')fieldPage()
 }
 const metroDeliveryRegion=/^(서울|부산|인천|대구|광주|울산|대전|세종)$/;
+const provinceDeliveryRegion=/^(경기|강원|충남|충북|전북|전남|전남광주|경북|경남|제주)$/;
+const deliveryCityNames=new Set(Object.values(window.workmemoQuoteRegions||{}).flat()
+ .filter(name=>/[시군]$/.test(name)).flatMap(name=>[name,name.slice(0,-1)]));
 function deliveryRegion(address){
  const parts=String(address||'').trim().replace(/^(?:대한민국\s+)?(?:\(?\d{5}\)?\s+)?/,'').split(/[\s,]+/);
  const regions={서울특별시:'서울',세종특별자치시:'세종',경기도:'경기',강원특별자치도:'강원',강원도:'강원',충청남도:'충남',충청북도:'충북',전북특별자치도:'전북',전라북도:'전북',전라남도:'전남',전남광주통합특별시:'전남광주',경상북도:'경북',경상남도:'경남',제주특별자치도:'제주',제주도:'제주'};
  const first=parts[0],second=parts[1]||'';
  const region=regions[first]||first.replace(/^(서울|부산|인천|대구|광주|울산|대전|세종)(광역시|시)$/,'$1');
- const province=/^(경기|강원|충남|충북|전북|전남|전남광주|경북|경남|제주)$/.test(region);
+ const province=provinceDeliveryRegion.test(region);
  const metro=metroDeliveryRegion.test(region);
  const local=/^[가-힣]{1,6}(시|군|구)$/.test(second);
  if(!province&&!metro)return /^[가-힣]{1,6}$/.test(first)?first:'미정';
@@ -781,10 +784,17 @@ function deliveryRegion(address){
 }
 function deliveryRegionTag(address){
  const [region,local]=deliveryRegion(address).split(' ');
- if(!region||['미정','미확정','미입력','보류','없음'].includes(region))return '';
+ if(metroDeliveryRegion.test(region))return ' ('+region+')';
  if(region==='전남광주'&&local?.endsWith('구'))return ' (광주)';
- const place=metroDeliveryRegion.test(region)?region:(local||region).replace(/[시군구]$/,'');
+ const city=local||region;
+ const place=deliveryCityNames.has(city)?city.replace(/[시군]$/,''):
+  provinceDeliveryRegion.test(region)?region:'';
  return place?' ('+place+')':'';
+}
+function projectCustomerLabel(p){
+ const customer=String(p.customer||'').trim()||'고객사 미입력';
+ const tag=deliveryRegionTag(p.address).trimStart();
+ return customer.endsWith(tag)?customer:customer+tag;
 }
 function dashboard(){
  const actions=[btn('새 프로젝트',()=>projectDialog(), 'primary'),btn('데이터 백업',()=>fileDownload('통합업무-'+today()+'.json',JSON.stringify(db,null,2)))];
@@ -817,7 +827,7 @@ function dashboard(){
   panel.append(review);
  }
  panel.append(e('h2','납기·진행 현황'));
- const rows=sorted(running).flatMap(p=>p.children.filter(c=>!completed(c)).map(c=>[childLabel(p,c),p.customer,c.product+' × '+(c.qty??'미정'),pill(p.planned?'예정':validDate(p.due)?'확정':'미정',p.planned||!validDate(p.due)?'warn':'good'),formatDate(p),deliveryRegion(p.address),c.dates.ship?'출고 완료':pill(dd(p.due),(!p.planned&&diff(p.due)!==null&&diff(p.due)<=0)?'danger':''),progressWithProcess(c,p),btn('보기',()=>projectDialog(p))]));
+ const rows=sorted(running).flatMap(p=>p.children.filter(c=>!completed(c)).map(c=>[childLabel(p,c),projectCustomerLabel(p),c.product+' × '+(c.qty??'미정'),pill(p.planned?'예정':validDate(p.due)?'확정':'미정',p.planned||!validDate(p.due)?'warn':'good'),formatDate(p),deliveryRegion(p.address),c.dates.ship?'출고 완료':pill(dd(p.due),(!p.planned&&diff(p.due)!==null&&diff(p.due)<=0)?'danger':''),progressWithProcess(c,p),btn('보기',()=>projectDialog(p))]));
  panel.append(rows.length?table(['프로젝트','고객사','제품','구분','납기일','납기처','D-Day','진행',''],rows):empty('등록된 진행 프로젝트가 없습니다.'));
 
 }
@@ -864,7 +874,7 @@ function projectPage(){
  section(history?'완료·취소 프로젝트':'프로젝트 관리',[btn(history?'진행 목록':'완료·취소 이력',()=>{history=!history;render()}),btn('Excel용 CSV',exportProjects),btn('새 프로젝트',()=>projectDialog(),'primary')]);
  row('생산요청서 또는 같은 납기처를 상위 프로젝트로 묶고, 상품별로 하위 번호를 부여합니다.');
  for(const p of sorted(db.projects).filter(p=>p.cancelled?history:p.children.some(c=>completed(c)===history))){
-  const card=e('section',undefined,'ws-card'),head=append(e('div',undefined,'ws-top'),append(e('div'),e('h3',p.code+' · '+p.customer),e('p',formatDate(p)+' · '+(p.address||'납기처 미입력')+' · '+(p.cancelled?'수주 취소':p.planned?'예정':'확정'))),btn('정보 수정 / 제품 추가',()=>projectDialog(p)));
+  const card=e('section',undefined,'ws-card'),head=append(e('div',undefined,'ws-top'),append(e('div'),e('h3',p.code+' · '+projectCustomerLabel(p)),e('p',formatDate(p)+' · '+(p.cancelled?'수주 취소':p.planned?'예정':'확정'))),btn('정보 수정 / 제품 추가',()=>projectDialog(p)));
   card.dataset.projectAnchor=p.id||p.code;
   const children=p.children.filter(c=>p.cancelled||completed(c)===history);
   card.append(head,projectMobileSummary(p,children));
