@@ -14,7 +14,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
  const allowed=()=>office()||representative();
  const regions=window.workmemoQuoteRegions||{};
  const cityOnly=new Set(['서울특별시','부산광역시','대구광역시','인천광역시','대전광역시','울산광역시','세종특별자치시']);
- const kinds=[['air_shower','에어샤워기'],['hepa_box','해파박스'],['pass_box','패스박스'],['other','기타']];
+ const kinds=[['air_shower','에어샤워기'],['hepa_box','해파박스'],['bfu','BFU'],['pass_box','패스박스'],['other','기타']];
  const phase=[['single','단상'],['three','삼상']];
  const voltage=[['220','220V'],['380','380V']];
  const frequency=[['50','50Hz'],['60','60Hz']];
@@ -37,9 +37,10 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
  const pair=(value,label)=>({value,label});
  const options=(pairs,blank)=>[pair('',blank),...pairs.map(([value,name])=>pair(value,name))];
  const freshItem=()=>({id:crypto.randomUUID(),kind:'',name:'',qty:null,material:'',paint_color:'',custom_color:'',spec:'',note:'',detail:{},override:{}});
- const freshPlace=()=>({id:crypto.randomUUID(),province:'',city:'',site_name:'',contact_name:'',contact_phone:'',due:'',due_planned:false,phase:'',voltage:'',frequency:'',install:'',note:'',items:[freshItem()]});
+ const freshPlace=()=>({id:crypto.randomUUID(),province:'',city:'',site_name:'',contact_name:'',contact_phone:'',due:'',due_planned:false,phase:'',voltage:'',frequency:'',note:'',items:[freshItem()]});
  const status=(value='')=>{const node=e('p',value,'qt-status');node.setAttribute('role','status');return node;};
  const installText=x=>label(installation,x);
+ const isSteelMesh=value=>['steel','스틸'].includes(clean(value).toLowerCase());
  const electricalText=x=>[label(phase,x.phase),label(voltage,x.voltage),label(frequency,x.frequency)].filter(Boolean).join(' · ');
  const addressText=p=>[p.province,p.city].filter(Boolean).join(' ');
  const placeName=(p,i)=>p.site_name||addressText(p)||('납품 장소 '+(i+1));
@@ -83,6 +84,13 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
   details.open=open;
   return details;
  }
+ function choiceTile(type,value,title,checked,change,name){
+  const control=e('input');
+  control.type=type;if(name)control.name=name;
+  control.value=value;control.checked=checked;
+  control.onchange=()=>change(control);
+  return append(e('label',undefined,'qt-choice'),control,e('span',title));
+ }
  function quickChoice(parent,title,model,key,choices,{empty='미확인',more=[],change}={}){
   const group=append(e('fieldset',undefined,'qt-choice-group'),e('legend',title));
   const name='quote-choice-'+crypto.randomUUID();
@@ -90,10 +98,9 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
   function buttons(values){
    const row=e('div',undefined,'qt-choice-row');
    for(const [value,text] of values){
-    const radio=e('input');
-    radio.type='radio';radio.name=name;radio.value=value;radio.checked=value===current;
-    radio.onchange=()=>{model[key]=radio.value;change?.(radio.value);};
-    row.append(append(e('label',undefined,'qt-choice'),radio,e('span',text)));
+    row.append(choiceTile('radio',value,text,value===current,radio=>{
+     model[key]=radio.value;change?.(radio.value);
+    },name));
    }
    return row;
   }
@@ -102,25 +109,79 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
   parent.append(group);
   return group;
  }
- function presetField(parent,title,model,key,choices,settings={}){
+ function presetField(parent,title,model,key,choices,{change,...settings}={}){
   const raw=String(model[key]??'');
   const choice={value:raw&&!choices.some(([value])=>value===raw)?'custom':raw};
   const manual=e('div',undefined,'qt-manual');
   const entered=textField(manual,title+' 직접 입력',model,key,settings);
+  if(change)entered.addEventListener('input',()=>change(model[key]));
   manual.hidden=choice.value!=='custom';
   if(manual.hidden)entered.value='';
   quickChoice(parent,title,choice,'value',[...choices,['custom','직접 입력']],{
    change:value=>{
     manual.hidden=value!=='custom';
     model[key]=manual.hidden?value:entered.value;
+    change?.(model[key]);
     if(!manual.hidden)entered.focus();
    }
   });
   parent.append(manual);
  }
+ function occupantCounts(detail){
+  return [...new Set(clean(detail.occupants).split(',').map(clean).filter(Boolean))];
+ }
+ function occupantField(parent,detail){
+  const group=append(e('fieldset',undefined,'qt-choice-group'),e('legend','사용 인원 (복수 선택)'));
+  const row=e('div',undefined,'qt-choice-row'),selected=new Set(occupantCounts(detail)),controls=new Map();
+  function store(){
+   detail.occupants=[...selected].sort((a,b)=>Number(a)-Number(b)).join(', ');
+  }
+  function addChoice(value,title=value+'명'){
+   if(controls.has(value))return controls.get(value);
+   const tile=choiceTile('checkbox',value,title,selected.has(value),checkbox=>{
+    if(checkbox.checked)selected.add(value);
+    else selected.delete(value);
+    store();
+   });
+   row.append(tile);
+   controls.set(value,tile.firstElementChild);
+   return tile.firstElementChild;
+  }
+  for(const [value,title] of peopleCounts)addChoice(value,title);
+  for(const value of selected)addChoice(value);
+  const extra=disclosure('사용 인원 직접 추가');
+  const manual=input(extra,'사용 인원 직접 입력','','number',{min:1,step:1,placeholder:'예: 6'});
+  manual.classList.add('qt-occupant-entry');
+  function addCustom(){
+   if(!manual.value||!manual.reportValidity())return;
+   const value=String(manual.valueAsNumber);
+   selected.add(value);
+   addChoice(value).checked=true;
+   manual.value='';
+   store();
+  }
+  manual.oninput=()=>manual.setCustomValidity(manual.value&&!Number.isSafeInteger(manual.valueAsNumber)?'1 이상의 정수를 입력해 주세요.':'');
+  manual.onchange=addCustom;
+  manual.onkeydown=event=>{
+   if(event.key==='Enter'){event.preventDefault();addCustom();}
+  };
+  extra.append(btn('인원 추가',addCustom));
+  group.append(row,extra);
+  parent.append(group);
+ }
+ function paintFields(parent,model,colorKey,customKey,title='도장색상',customTitle='지정 색상'){
+  const custom=e('div',undefined,'qt-manual');
+  const entered=textField(custom,customTitle,model,customKey);
+  quickChoice(parent,title,model,colorKey,paint,{change:value=>{
+   custom.hidden=value!=='custom';
+   if(!custom.hidden)entered.focus();
+  }});
+  custom.hidden=model[colorKey]!=='custom';
+  parent.append(custom);
+ }
  function electricalFields(parent,model,empty='미확인'){
   const grid=e('div',undefined,'qt-quick-grid');
-  for(const [title,key,choices] of [['전기 상','phase',phase],['전압','voltage',voltage],['주파수','frequency',frequency],['설치 방식','install',installation]])
+  for(const [title,key,choices] of [['전기 상','phase',phase],['전압','voltage',voltage],['주파수','frequency',frequency]])
    quickChoice(grid,title,model,key,choices,{empty});
   parent.append(grid);
  }
@@ -193,7 +254,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
    const detail=item.detail;
    if(item.kind==='other')extra.open=true;
    if(item.kind==='air_shower'||item.kind==='pass_box'){
-    if(item.kind==='air_shower')presetField(special,'사용 인원',detail,'occupants',peopleCounts,{type:'number'});
+    if(item.kind==='air_shower')occupantField(special,detail);
     const doors=e('div',undefined,'qt-quick-grid');
     quickChoice(doors,'도어 작동',detail,'door_operation',doorOperation);
     quickChoice(doors,'도어 방식',detail,'door_style',doorStyle);
@@ -207,28 +268,32 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
       textField(dims,axisName,detail,key+'_'+axis,{type:'number'});
      group.append(dims);measurements.append(group);
     }
-   }else if(item.kind==='hepa_box'){
+   }else if(item.kind==='hepa_box'||item.kind==='bfu'){
     presetField(special,'필터 규격',detail,'filter_size',filterSizes,{placeholder:'예: 610×610×150'});
-    presetField(special,'댐퍼 규격',detail,'damper_size',damperSizes,{placeholder:'예: Ø250'});
-    presetField(special,'펀칭망 재질',detail,'mesh_material',meshMaterials);
+    if(item.kind==='hepa_box'){
+     presetField(special,'댐퍼 규격',detail,'damper_size',damperSizes,{placeholder:'예: Ø250'});
+     const meshPaint=e('div',undefined,'qt-mesh-paint');
+     presetField(special,'펀칭망 재질',detail,'mesh_material',meshMaterials,{
+      change:value=>{meshPaint.hidden=!isSteelMesh(value);}
+     });
+     paintFields(meshPaint,detail,'mesh_paint_color','mesh_custom_color','펀칭망 도장색상','펀칭망 지정 색상');
+     meshPaint.hidden=!isSteelMesh(detail.mesh_material);
+     special.append(meshPaint);
+    }
    }
   }
   function colorField(){
    painting.replaceChildren();
-   if(item.material!=='steel')return;
-   const custom=e('div',undefined,'qt-manual');
-   quickChoice(painting,'도장색상',item,'paint_color',paint,{change:()=>{custom.hidden=item.paint_color!=='custom';}});
-   textField(custom,'지정 색상',item,'custom_color');
-   custom.hidden=item.paint_color!=='custom';
-   painting.append(custom);
+   if(item.material==='steel')paintFields(painting,item,'paint_color','custom_color');
   }
   quickChoice(main,'품목 종류',item,'kind',kinds,{empty:null,change:productSpecific});
   presetField(main,'수량',item,'qty',productQuantities,{type:'number'});
+  quickChoice(main,'설치 방식',item.override,'install',installation);
   quickChoice(main,'재질',item,'material',material,{change:colorField});
   main.append(painting,special);
   productSpecific();colorField();
 
-  const separate=disclosure('이 품목의 전원·설치 조건 별도 지정',Object.values(item.override).some(Boolean));
+  const separate=disclosure('이 품목의 전원 조건 별도 지정',Boolean(item.override.phase||item.override.voltage||item.override.frequency));
   electricalFields(separate,item.override,'장소 조건대로');
   card.append(extra,separate);
   parent.append(card);
@@ -255,7 +320,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
   textField(grid,'현장 연락처',place,'contact_phone',{type:'tel'});
   textField(address,'장소 비고',place,'note',{type:'textarea',placeholder:'선택지에 없는 전기사양·현장 조건',maxlength:3000});
   duePicker(card,place);
-  const conditions=disclosure('납품 장소의 전원·설치 조건',Boolean(place.phase||place.voltage||place.frequency||place.install));
+  const conditions=disclosure('납품 장소의 전기사양',Boolean(place.phase||place.voltage||place.frequency));
   electricalFields(conditions,place);
   card.append(conditions);
   const items=e('div',undefined,'qt-items');
@@ -289,6 +354,8 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
     if(i.kind==='other'&&!clean(i.name))return where+'품목명을 입력해 주세요.';
     if(clean(i.qty)&&(!/^[1-9]\d{0,8}$/.test(clean(i.qty))))return where+'수량은 1 이상의 정수로 입력해 주세요.';
     if(i.material==='steel'&&i.paint_color==='custom'&&!clean(i.custom_color))return where+'지정 색상을 입력해 주세요.';
+    if(i.kind==='hepa_box'&&isSteelMesh(i.detail.mesh_material)&&i.detail.mesh_paint_color==='custom'&&!clean(i.detail.mesh_custom_color))
+     return where+'펀칭망 지정 색상을 입력해 주세요.';
    }
   }
   return '';
@@ -302,10 +369,14 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
     const item={...i,name:clean(i.name),qty:clean(i.qty)?Number(i.qty):null,note:clean(i.note)};
     if(item.material!=='steel'){item.paint_color='';item.custom_color='';}
     else item.custom_color=item.paint_color==='custom'?clean(item.custom_color):'';
-    const include=item.kind==='hepa_box'?['filter_size','damper_size','mesh_material']:
+    const include=item.kind==='hepa_box'?['filter_size','damper_size','mesh_material']:item.kind==='bfu'?['filter_size']:
      ['air_shower','pass_box'].includes(item.kind)?
       ['outer_w','outer_d','outer_h','inner_w','inner_d','inner_h','door_operation','door_style',...(item.kind==='air_shower'?['occupants','door_direction']:[])]:[];
     item.detail=Object.fromEntries(include.filter(k=>clean(i.detail[k])).map(k=>[k,clean(i.detail[k])]));
+    if(item.kind==='hepa_box'&&isSteelMesh(item.detail.mesh_material)&&i.detail.mesh_paint_color){
+     item.detail.mesh_paint_color=i.detail.mesh_paint_color;
+     if(i.detail.mesh_paint_color==='custom')item.detail.mesh_custom_color=clean(i.detail.mesh_custom_color);
+    }
     return item;
    })
   }));
@@ -331,7 +402,15 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
    company_id:existing?.company_id||'',company_name:existing?.company_name||'',
    received:localDateTime(existing?.received_at),locations:existing?structuredClone(existing.payload.locations):[freshPlace()],frozen
   };
-  for(const p of draft.locations)for(const i of p.items){i.detail=i.detail||{};i.override=i.override||{};}
+  for(const place of draft.locations){
+   if(frozen.has(place.id))continue;
+   for(const item of place.items){
+    item.detail=item.detail||{};
+    item.override=item.override||{};
+    if(!item.override.install&&place.install)item.override.install=place.install;
+   }
+   delete place.install;
+  }
   const common=e('div',undefined,'qt-quick-stack'),placeList=e('div',undefined,'qt-places'),direct=e('div',undefined,'qt-manual');
   if(draft.company_id&&!companies.some(c=>c.id===draft.company_id))
    companies.push({id:draft.company_id,name:draft.company_name});
@@ -374,6 +453,12 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
   drawPlaces();
   const save=btn('저장하고 견적요청서 보기',async()=>{
    if(save.disabled)return;
+   const invalidOccupant=d.querySelector('.qt-occupant-entry:invalid');
+   if(invalidOccupant){
+    invalidOccupant.closest('details').open=true;
+    invalidOccupant.reportValidity();
+    return;
+   }
    const invalid=draftError(draft);
    if(invalid){message.textContent=invalid;return;}
    save.disabled=true;
@@ -410,15 +495,22 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
 
  function specifications(item){
   const x=item.detail||{},parts=[];
-  if(x.occupants)parts.push('사용 인원 '+x.occupants+'명');
+  const occupants=occupantCounts(x);
+  if(occupants.length)parts.push('사용 인원 '+occupants.map(n=>n+'명').join(' · '));
   for(const [key,title] of dimensions){
    const sizes=['w','d','h'].map(k=>x[key+'_'+k]);
    if(sizes.some(Boolean))parts.push(title+' '+sizes.map(v=>v||'미확인').join(' × ')+' mm');
   }
   const door=[label(doorOperation,x.door_operation),label(doorStyle,x.door_style),label(doorDirection,x.door_direction)].filter(Boolean);
   if(door.length)parts.push('도어 '+door.join(' · '));
-  for(const [key,title] of [['filter_size','필터'],['damper_size','댐퍼'],['mesh_material','펀칭망']])
+  for(const [key,title] of [['filter_size','필터'],['damper_size','댐퍼']])
    if(x[key])parts.push(title+' '+x[key]);
+  if(x.mesh_material){
+   const color=x.mesh_paint_color==='custom'?clean(x.mesh_custom_color):label(paint,x.mesh_paint_color);
+   const description=isSteelMesh(x.mesh_material)?
+    (x.mesh_paint_color==='none'?'도장 없음':'도장색상 '+(color||'미확인')):'';
+   parts.push(['펀칭망 '+x.mesh_material,description].filter(Boolean).join(' · '));
+  }
   if(item.note)parts.push(item.note);
   return parts.join('\n');
  }
@@ -430,12 +522,12 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
   card.append(heading);
   for(const [k,v] of [
    ['주소',addressText(p)],['납기일',dueText(p)],['전기사양',electricalText(p)||'미확인'],
-   ['설치 조건',installText(p.install)||'미확인'],['현장 담당',[p.contact_name,p.contact_phone].filter(Boolean).join(' · ')],
+   ['현장 담당',[p.contact_name,p.contact_phone].filter(Boolean).join(' · ')],
    ['장소 비고',p.note]
   ])if(v)terms.append(e('dt',k),e('dd',v));
-  card.append(terms,table(['품목','사양·비고','재질·도장','전원·설치 예외','수량'],p.items.map(i=>[
+  card.append(terms,table(['품목','사양·비고','재질·도장','설치 방식','별도 전원','수량'],p.items.map(i=>[
    itemName(i),e('span',specifications(i)||'미확인','qt-preline'),materialText(i),
-   [electricalText(i.override||{}),installText(i.override?.install)].filter(Boolean).join(' · ')||'장소 조건',
+   installText(i.override?.install||p.install)||'미확인',electricalText(i.override||{})||'장소 조건',
    i.qty??'미확인'
   ]),'qt-document-table'));
   doc.append(card);
