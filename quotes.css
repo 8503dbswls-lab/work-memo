@@ -60,6 +60,25 @@
 }
 .qt-place { background:#f5f9f8; }
 .qt-item { margin:0; }
+.qt-intake-heading { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px 12px; }
+.qt-intake-heading legend {
+  position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap;
+}
+.qt-item-intake { display:grid; gap:10px; }
+.qt-place-intake > *,.qt-item-intake > * { min-width:0; }
+.qt-intake-form .qt-places { gap:8px; }
+.qt-intake-form .qt-intake-site { display:flex; align-items:flex-end; gap:8px; }
+.qt-intake-form .qt-intake-site > label { flex:1; min-width:0; font-size:.94rem; font-weight:650; }
+.qt-intake-form .qt-intake-site > label > input { min-height:44px; }
+.qt-intake-form .qt-intake-site > button { min-height:44px; margin-bottom:7px; }
+.qt-intake-form .qt-calendar:not([open]) { width:auto; max-width:100%; }
+.qt-intake-form .qt-due > .ws-check { margin-right:0; }
+.qt-intake-form .qt-item-add { min-height:44px; margin:8px 0 0; }
+@media (min-width:720px) {
+  .qt-intake-form .qt-place-intake,.qt-intake-form .qt-item-intake {
+    display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:start; gap:10px 16px;
+  }
+}
 .qt-plain,.qt-clear { font-size:.85rem; padding:6px 8px; }
 .qt-photo-section { display:grid; gap:6px; min-width:0; margin:10px 0; }
 .qt-photo-section h4,.qt-photo-section > p { margin:0; }

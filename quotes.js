@@ -350,7 +350,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
    quickChoice(grid,title,model,key,choices,{empty,selectEmpty:!blankRatings||key==='phase'});
   parent.append(grid);
  }
- function duePicker(parent,place){
+ function duePicker(place){
   const box=e('div',undefined,'qt-due');
   const details=e('details',undefined,'qt-calendar'),summary=e('summary'),calendar=e('div',undefined,'qt-calendar-body');
   let mode=!place.due&&dueWindowText(place.due_window)?'window':'date';
@@ -430,12 +430,13 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
   },'qt-clear');
   box.prepend(details);
   box.append(clear);
-  parent.append(box);
   updateSummary();
+  return box;
  }
 
  function itemFields(parent,item,remove,photos){
   const card=e('section',undefined,'qt-item'),main=e('div',undefined,'qt-quick-stack');
+  const intake=e('div',undefined,'qt-item-intake'),quantity=e('div');
   const special=e('div',undefined,'qt-quick-stack'),painting=e('div'),measurements=e('div');
   const extra=disclosure('품목명·치수·비고',Boolean(item.name||item.note||
    item.detail.dimension_basis||Object.keys(item.detail).some(key=>/^(outer|inner|entry)_/.test(key)&&item.detail[key])));
@@ -489,8 +490,10 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
    painting.replaceChildren();
    if(item.material==='steel')paintFields(painting,item,'paint_color','custom_color');
   }
-  quickChoice(main,'품목 종류',item,'kind',kinds,{empty:null,change:productSpecific});
-  presetField(main,'수량',item,'qty',productQuantities,{type:'number'});
+  quickChoice(intake,'품목 종류',item,'kind',kinds,{empty:null,change:productSpecific});
+  presetField(quantity,'수량',item,'qty',productQuantities,{type:'number'});
+  intake.append(quantity);
+  main.append(intake);
   quickChoice(main,'설치 방식',item.override,'install',installation);
   quickChoice(main,'재질',item,'material',material,{change:colorField});
   main.append(painting,special);
@@ -503,41 +506,47 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
  }
 
  function placeFields(parent,place,index,remove,quoteId,stagedPhotos,powerByPlace){
+  const quickIntake=representative();
   const regionPairs=Object.keys(regions).map(value=>[value,value]);
   const card=e('section',undefined,'qt-place'),addressGrid=e('div',undefined,'ws-grid'),contactGrid=e('div',undefined,'ws-grid'),cityBox=e('div');
   const heading=append(e('div',undefined,'qt-heading'),e('h3','납품 장소 '+(index+1)));
   if(remove)heading.append(btn('장소 제거',remove,'qt-plain'));
-  card.append(heading);
   const scopeChoice={value:place.delivery_scope||''};
+  const delivery=e('div'),siteGroup=e('div',undefined,'qt-intake-site');
   const ratings=powerByPlace.get(place)||new Map();
   powerByPlace.set(place,ratings);
-  quickChoice(card,'납품 구분',scopeChoice,'value',deliveryScopes,{empty:null,change:scope=>{
+  quickChoice(delivery,'납품 구분',scopeChoice,'value',deliveryScopes,{empty:null,change:scope=>{
    ratings.set(place.delivery_scope||'domestic',{voltage:place.voltage||'',frequency:place.frequency||''});
    place.delivery_scope=scope;
    Object.assign(place,ratings.get(scope)||defaultRatings[scope]);
    updatePlaceFields();
    conditions.open=true;
   }});
-  const site=textField(card,'현장명',place,'site_name');
+  const site=textField(siteGroup,'현장명',place,'site_name');
   const address=disclosure('주소·현장 연락처·비고',Boolean(addressText(place)||place.contact_name||place.contact_phone||place.note));
   address.append(addressGrid,contactGrid);
-  card.append(address);
   function cityField(){
    cityBox.replaceChildren();
    const part=selectField(cityBox,'시·군·구',place,'city',(regions[place.province]||[]).map(v=>[v,v]),'선택');
    part.disabled=!place.province||!(regions[place.province]||[]).length;
   }
-  selectField(addressGrid,'주소 · 시·도',place,'province',regionPairs,'선택',()=>{place.city='';cityField();});
+  const province=selectField(addressGrid,'주소 · 시·도',place,'province',regionPairs,'선택',()=>{place.city='';cityField();});
+  const addressShortcut=quickIntake?btn('주소 입력',()=>{
+   address.open=true;
+   province.focus();
+  }):null;
+  if(addressShortcut)siteGroup.append(addressShortcut);
   addressGrid.append(cityBox);cityField();
   textField(contactGrid,'현장 담당자',place,'contact_name');
   textField(contactGrid,'현장 연락처',place,'contact_phone',{type:'tel'});
   textField(address,'장소 비고',place,'note',{type:'textarea',placeholder:'선택지에 없는 전기사양·현장 조건',maxlength:3000});
-  duePicker(card,place);
+  const due=duePicker(place);
   const conditions=disclosure('납품 장소의 전기사양',Boolean(place.phase||place.voltage||place.frequency||isOverseas(place)));
   const electrical=e('div');
   function updatePlaceFields(){
    const overseas=isOverseas(place);
-   site.placeholder=overseas?'해외 납품처 또는 현장명 (선택)':'현장명 또는 주소를 입력';
+   site.placeholder=overseas?'해외 납품처 또는 현장명 (선택)':quickIntake?'현장명 입력':'현장명 또는 주소를 입력';
+   if(addressShortcut)addressShortcut.hidden=overseas;
    addressGrid.hidden=overseas;
    address.firstElementChild.textContent=overseas?'현장 연락처·비고':'주소·현장 연락처·비고';
    electrical.replaceChildren();
@@ -545,7 +554,6 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
   }
   conditions.append(electrical);
   updatePlaceFields();
-  card.append(conditions);
   const items=e('div',undefined,'qt-items');
   function drawItems(){
    items.replaceChildren();
@@ -558,7 +566,14 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
    }
   }
   drawItems();
-  card.append(items,btn('＋ 품목 추가',()=>{place.items.push(freshItem());drawItems();}));
+  const addItem=btn('＋ 품목 추가',()=>{place.items.push(freshItem());drawItems();},'qt-item-add');
+  if(quickIntake){
+   const placeHeading=append(e('div',undefined,'qt-intake-heading'),heading,delivery);
+   const intake=append(e('div',undefined,'qt-place-intake'),siteGroup,due);
+   card.append(placeHeading,intake,items,addItem,address,conditions);
+  }else{
+   card.append(heading,delivery,siteGroup,address,due,conditions,items,addItem);
+  }
   parent.append(card);
  }
 
@@ -665,6 +680,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
   const initialReceipt=localDateTime(receiptTime);
   const paper=!representative(),d=dialog(existing?'견적 체크리스트 수정':paper?'종이 체크리스트 대리 기록':'새 견적 체크');
   d.classList.add('qt-dialog','qt-form');
+  d.classList.toggle('qt-intake-form',!paper);
   const showReceipt=receiptHeading(d,initialReceipt);
   const message=status('거래처 목록을 불러오는 중…');
   d.append(message);
@@ -714,9 +730,10 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
   const receipt=paper?common:disclosure('접수 일시 수정');
   const received=textField(receipt,'견적 접수 일시 (한국 시간)',draft,'received',{type:'datetime-local'});
   received.addEventListener('input',()=>showReceipt(received.value));
-  if(!paper&&!headerLocked)common.append(receipt);
   if(headerLocked)company.disabled=manualName.disabled=received.disabled=true;
   if(paper)textField(common,'대리자명',draft,'proxy_name',{maxlength:70,placeholder:'종이 체크리스트를 입력한 직원 이름'});
+  const fields=append(e('div'),common,placeList);
+  if(!paper&&!headerLocked)fields.append(receipt);
   let activeLocation=locationId,selectLocation;
   function drawPlaces(focus=false){
    selectLocation=locationPanels(placeList,draft.locations,(panel,place,i)=>{
@@ -769,7 +786,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
    }
    const payload=payloadOf(draft),retainedPaths=new Set(photoPaths(payload));
    const uploads=[...retainedPaths].filter(path=>stagedPhotos.has(path)&&!stagedPhotos.get(path).uploaded);
-   saving=save.disabled=cancel.disabled=common.inert=placeList.inert=true;
+   saving=save.disabled=cancel.disabled=fields.inert=true;
    try{
     try{
      for(const [index,path] of uploads.entries()){
@@ -796,10 +813,10 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
       '업체, 접수 일시, 납품 장소와 품목을 확인해 주세요.';
     }
    }catch{message.textContent='저장을 확인하지 못했습니다. 같은 화면에서 다시 눌러 확인해 주세요.';}
-   finally{saving=save.disabled=cancel.disabled=common.inert=placeList.inert=false;}
+   finally{saving=save.disabled=cancel.disabled=fields.inert=false;}
   },'primary');
   message.textContent='';
-  d.append(common,placeList,
+  d.append(fields,
    append(e('div',undefined,'qt-save-bar'),
     append(e('div',undefined,'ws-actions'),save,cancel),
     message));
