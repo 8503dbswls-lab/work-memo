@@ -777,7 +777,7 @@ function companyAccountDialog(){
  refreshMembers();
 }
 
-async function load(){
+async function load({background=false}={}){
  if(loading||processSaving||(!session&&!window.publicStaff))return;
  if(busy){lastError='업무관리 동기화 중입니다. 잠시 후 다시 연결하세요.';render();return}
  let redraw=true;
@@ -785,9 +785,14 @@ async function load(){
  try{if(session)await token();let rows=await request((viewing()?staffEndpoint:endpoint)+'?select=rev,payload',undefined,'GET',factoryMode());
  if(rows.length!==1||rows[0].payload?.version!==1)throw Error('storage');
  const processChanged=processSaving?false:await readProcessState();
+ if(background&&popup){redraw=false;return}
  if((['dashboard','projects','field','factory'].includes(page))&&revision===rows[0].rev&&!processChanged){redraw=false;return}
  db=viewing()?{...blank(),projects:rows[0].payload.projects,events:rows[0].payload.events,changes:rows[0].payload.changes||[]}:rows[0].payload;revision=rows[0].rev;
- }catch(err){if(viewing()){db=blank();popup?.close()}revision=null;lastError='프로젝트 저장소에 연결되지 않았습니다. 관리자에게 연결 설정을 확인하세요.'}
+ }catch(err){
+  if(background&&revision){redraw=false;return}
+  if(viewing()){db=blank();popup?.close()}
+  revision=null;lastError='프로젝트 저장소에 연결되지 않았습니다. 관리자에게 연결 설정을 확인하세요.';
+ }
  finally{loading=false;lock(false);if(redraw)render()}
 }
 async function saveDB(next){
@@ -890,10 +895,15 @@ const provinceDeliveryRegion=/^(경기|강원|충남|충북|전북|전남|전남
 const deliveryCityNames=new Set(Object.values(window.workmemoQuoteRegions||{}).flat()
  .filter(name=>/[시군]$/.test(name)).flatMap(name=>[name,name.slice(0,-1)]));
 function deliveryRegion(address){
- const parts=String(address||'').trim().replace(/^(?:대한민국\s+)?(?:\(?\d{5}\)?\s+)?/,'').split(/[\s,]+/);
  const regions={서울특별시:'서울',세종특별자치시:'세종',경기도:'경기',강원특별자치도:'강원',강원도:'강원',충청남도:'충남',충청북도:'충북',전북특별자치도:'전북',전라북도:'전북',전라남도:'전남',전남광주통합특별시:'전남광주',경상북도:'경북',경상남도:'경남',제주특별자치도:'제주',제주도:'제주'};
- const first=parts[0],second=parts[1]||'';
- const region=regions[first]||first.replace(/^(서울|부산|인천|대구|광주|울산|대전|세종)(광역시|시)$/,'$1');
+ const locations=String(address||'').split(/\s+·\s+/).map(text=>{
+  const [first,second='']=text.trim().replace(/^(?:대한민국\s+)?(?:\(?\d{5}\)?\s+)?/,'').split(/[\s,]+/);
+  const region=regions[first]||first.replace(/^(서울|부산|인천|대구|광주|울산|대전|세종)(광역시|시)$/,'$1');
+  return {first,second,region};
+ });
+ const {first,second,region}=locations.findLast(location=>
+  provinceDeliveryRegion.test(location.region)||metroDeliveryRegion.test(location.region)||deliveryCityNames.has(location.region)
+ )||locations[0];
  const province=provinceDeliveryRegion.test(region);
  const metro=metroDeliveryRegion.test(region);
  const local=/^[가-힣]{1,6}(시|군|구)$/.test(second);
@@ -1602,7 +1612,11 @@ const quoteWorkflow=window.createQuoteWorkflow?.({
  panel,e,append,btn,section,input,dialog,table,request,storageRequest,token,today,validDate,changedAtText,role:companyRole,
  reloadProjects:()=>{revision=null;}
 });
-setInterval(()=>{if(viewing()&&!document.hidden&&!popup&&!busy&&!loading)load()},60000);
+setInterval(()=>{
+ const publicView=viewing();
+ const officeOverview=officeProcessAccess()&&['dashboard','projects','calendar'].includes(page);
+ if((publicView||officeOverview)&&!document.hidden&&!popup&&!busy&&!loading)void load({background:!publicView});
+},60000);
 setInterval(refreshVisibleProcesses,15000);
 document.addEventListener('visibilitychange',refreshVisibleProcesses);
 setInterval(()=>{if(!['field','projects','dashboard','factory','quotes'].includes(page)&&!popup&&!loading&&revision)render()},60000);
