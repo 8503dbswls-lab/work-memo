@@ -1,12 +1,12 @@
 /* In-app alerts for the office and representative quote workflow. */
 'use strict';
-window.createQuoteAlerts=function createQuoteAlerts({panel,e,append,btn,dialog,status,canCall,allowed,changedAtText,taskBadge,openQuote}){
+window.createQuoteAlerts=function createQuoteAlerts({panel,e,append,btn,dialog,status,canCall,allowed,representative,changedAtText,taskBadge,openQuote}){
  const api='/rest/v1/';
  const alertPath=api+'workmemo_quote_alerts';
  const taskField='task_state:workmemo_quote_alert_task';
  const feedPath=alertPath+'?select=id,quote_id,location_id,item_id,request_id,kind,title,detail,actor_name,recorded_at,'+taskField+','+
   'quote:workmemo_quotes(quote_number,company_name),receipts:workmemo_quote_alert_reads(read_at)&order=id.desc';
- const taskLabels={pending:'작업 필요',done:'처리 완료',closed:'이전 요청'};
+ const taskLabels={pending:'작업 필요',done:'처리 완료',closed:'이전 요청',sent:'요청 보냄'};
  const pageSize=20;
  let started=false,version=0,unread={total:0,quotes:{}},headerNumber=null,navNumber=null,refreshOpenTasks=null;
 
@@ -93,10 +93,12 @@ window.createQuoteAlerts=function createQuoteAlerts({panel,e,append,btn,dialog,s
 
   function alertCard(row){
    const card=e('section',undefined,'qt-alert-entry');
-   let seen=Boolean(row.receipts?.length);
+   const outgoing=representative()&&row.kind==='drawing_requested';
+   let seen=outgoing||Boolean(row.receipts?.length);
    const state=e('span',seen?'확인함':'새 알림',seen?'qt-alert-seen':'qt-alert-new');
+   state.hidden=outgoing;
    const task={slot:e('span',undefined,'qt-alert-task')};
-   showTask(task,row.task_state);
+   showTask(task,outgoing?'sent':row.task_state);
    tasks.set(row.id,task);
    const actions=e('div',undefined,'qt-alert-actions');
    const view=btn('견적 보기',async()=>{
@@ -119,7 +121,7 @@ window.createQuoteAlerts=function createQuoteAlerts({panel,e,append,btn,dialog,s
    });
    confirm.hidden=seen;
    if(!seen)card.classList.add('qt-alert-unread');
-   card.append(append(e('div',undefined,'qt-alert-heading'),e('h2',row.title),
+   card.append(append(e('div',undefined,'qt-alert-heading'),e('h2',outgoing?'검토도면 요청':row.title),
     append(e('div',undefined,'qt-alert-flags'),task.slot,state)),
     e('p',[row.quote?.quote_number,row.quote?.company_name].filter(Boolean).join(' · '),'qt-alert-quote'),
     e('small',[row.actor_name,changedAtText(row.recorded_at)].filter(Boolean).join(' · ')));

@@ -73,8 +73,8 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
  const readQuote=id=>canCall(quotePath+'?select=*,'+orderRelation+'&id=eq.'+encodeURIComponent(id));
  const dialogActive=node=>node.isConnected&&node.open;
  const orderBadge=(state,suffix='')=>e('span',label(orderStatuses,state)+suffix,'qt-order-badge qt-order-'+state);
- const taskBadge=(state,text)=>e('span',text,'qt-task qt-task-'+(state==='done'&&representative()?'representative-done':state));
- const alerts=window.createQuoteAlerts({panel,e,append,btn,dialog,status,canCall,allowed,changedAtText,taskBadge,
+ const taskBadge=(state,text)=>e('span',text,'qt-task qt-task-'+state);
+ const alerts=window.createQuoteAlerts({panel,e,append,btn,dialog,status,canCall,allowed,representative,changedAtText,taskBadge,
   openQuote:row=>quoteDocument(row.quote_id,row.location_id,0,row)});
  let pageRoot=null, pageVersion=0, list=[], pageSize=40, listFilter='all';
 
@@ -1063,10 +1063,10 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
  const drawingRevision=drawing=>'Rev '+String(drawing.revision).padStart(2,'0');
  const drawingItemKey=(placeId,itemId)=>placeId+'/'+itemId;
  const officeDrawingTasks={requested:'pending',review_pending:'done',changes_requested:'pending',send_requested:'pending',sent:'done'};
- const representativeDrawingTasks={review_pending:'pending',changes_requested:'done',send_requested:'done',sent:'done'};
+ const representativeDrawingTasks={requested:'sent',review_pending:'pending',changes_requested:'done',send_requested:'done',sent:'done'};
  function drawingBadge(state,suffix='',inactive=false){
-  const task=(office()?officeDrawingTasks:representativeDrawingTasks)[state],title=drawingStates[state]+suffix;
-  if(!task)return e('span',title,'qt-drawing-badge qt-drawing-'+state);
+  const task=(office()?officeDrawingTasks:representativeDrawingTasks)[state];
+  const title=(task==='sent'?'검토도면 요청 보냄':drawingStates[state])+suffix;
   const badge=taskBadge(inactive&&task==='pending'?'closed':task,title);
   badge.classList.add('qt-drawing-badge');
   return badge;
@@ -1122,7 +1122,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
  function drawingRequestRecord(row,inactive=false){
   const record=append(e('section',undefined,'qt-drawing-request-record'),
    append(e('div',undefined,'qt-drawing-request-meta'),e('strong',label(drawingDirections,row.direction)),
-    row.fulfilled_drawing_id?taskBadge('done','견적도면 등록됨'):
+    row.fulfilled_drawing_id?taskBadge(representative()?'sent':'done','견적도면 등록됨'):
      inactive?taskBadge('closed','이전 요청'):drawingBadge('requested')),
    e('small',row.requested_by_name+' · '+changedAtText(row.requested_at)));
   if(row.note)record.append(e('p',row.note,'qt-preline'));
@@ -1503,7 +1503,8 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
    for(const r of requests){
     const card=append(e('article',undefined,'qt-request'),
      append(e('div',undefined,'qt-heading'),e('strong',r.field_name),
-      r.resolved_at?taskBadge('done','처리 완료'):taskBadge(representative()?'pending':'neutral','확인 필요')),
+      r.resolved_at?taskBadge('done','처리 완료'):
+       representative()?taskBadge('pending','회신 필요'):taskBadge('neutral','대표님 회신 대기')),
      e('small',r.target_label+' · '+r.requester_name+' · '+changedAtText(r.requested_at)),
      e('p',r.request_text,'qt-preline'));
     card.dataset.quoteRequest=r.id;

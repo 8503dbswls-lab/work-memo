@@ -43,8 +43,7 @@
 .qt-alert-task:empty { display:none; }
 .qt-task { display:inline-block; border:1px solid transparent; border-radius:6px; padding:2px 7px; font-size:.85rem; font-weight:750; white-space:nowrap; }
 .qt-task-pending { background:#a52631; color:#fff; }
-.qt-task-done { background:#e4f3e8; color:#205d3b; border-color:#98c7a9; }
-.qt-task-representative-done { background:#fff2f2; color:#8a2630; border-color:#be626a; }
+.qt-task-done,.qt-task-sent { background:#e4f3e8; color:#205d3b; border-color:#98c7a9; }
 .qt-task-closed,.qt-task-neutral { background:#edf0f2; color:#475760; }
 .qt-alert-quote { font-size:.94rem; font-weight:700; }
 .qt-alert-entry .qt-alert-actions { margin-top:8px; }
@@ -132,7 +131,6 @@
 .qt-source-file { justify-content:space-between; padding:6px 0; }
 .qt-source-file > span { min-width:0; flex:1 1 14em; overflow-wrap:anywhere; }
 .qt-source-file .qt-status:not(:empty) { flex-basis:100%; }
-.qt-drawing-request-meta .qt-drawing-requested,.qt-drawing-meta .qt-drawing-requested { background:#deefe9; color:#13584a; }
 .qt-more { margin:6px 0; padding:4px 8px; border:1px solid #d7e4e1; border-radius:8px; }
 .qt-more > summary { display:list-item; cursor:pointer; padding:8px 2px; font-size:.94rem; font-weight:650; }
 .qt-quick-stack { display:grid; gap:10px; min-width:0; }
