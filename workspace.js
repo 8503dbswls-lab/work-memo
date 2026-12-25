@@ -2,12 +2,15 @@
 (() => {
 'use strict';
 const nav = document.getElementById('workspace-nav'), panel = document.getElementById('workspace-panel');
-const viewing=()=>window.sharedReader===true;
 const companyRole=()=>window.workmemoCompanyRole;
+const representative=()=>companyRole()==='representative';
+const sharedWorkspace=()=>window.sharedReader===true||representative();
+const viewing=()=>sharedWorkspace()&&page!=='quotes';
 const publicProcess=()=>window.publicStaff===true;
 const factoryMode=()=>publicProcess()||companyRole()==='field';
-const processAccess=()=>publicProcess()||['owner','office','field'].includes(companyRole());
 const officeProcessAccess=()=>['owner','office'].includes(companyRole());
+const processWriteAccess=()=>factoryMode()||officeProcessAccess();
+const processAccess=()=>processWriteAccess()||representative();
 const quoteAccess=()=>['owner','office','representative'].includes(companyRole());
 window.openSharedView=async()=>{
  window.sharedReader=true;
@@ -444,7 +447,7 @@ function projectWorkStatus(p,c,stage){
 
 function readProcessState(){
  if(processFetch)return processFetch;
- const publicMode=publicProcess();
+ const publicMode=publicProcess()||representative();
  if(!processAccess()||(!session&&!publicMode))return Promise.resolve(false);
  processFetch=(async()=>{
   try{
@@ -483,7 +486,7 @@ async function refreshVisibleProcesses(){
 
 async function saveProcess(p,c,stage,status,redraw){
  const publicMode=publicProcess();
- if(processSaving||!processAvailable||(!session&&!publicMode)||!processAccess()||!stageEnabled(c,stage))return;
+ if(processSaving||!processAvailable||(!session&&!publicMode)||!processWriteAccess()||!stageEnabled(c,stage))return;
  const event=processRecord(p,c,stage),previous=stageStatus(p,c,stage),key=productKey(p,c);
  if(status===previous)return;
  const department=processDepartment;
@@ -782,21 +785,22 @@ async function load({background=false}={}){
  if(busy){lastError='업무관리 동기화 중입니다. 잠시 후 다시 연결하세요.';render();return}
  let redraw=true;
  loading=true;lock(true);lastError='';if(!revision)render();
- try{if(session)await token();let rows=await request((viewing()?staffEndpoint:endpoint)+'?select=rev,payload',undefined,'GET',factoryMode());
+ const shared=sharedWorkspace();
+ try{if(session)await token();let rows=await request((shared?staffEndpoint:endpoint)+'?select=rev,payload',undefined,'GET',factoryMode()||representative());
  if(rows.length!==1||rows[0].payload?.version!==1)throw Error('storage');
  const processChanged=processSaving?false:await readProcessState();
  if(background&&popup){redraw=false;return}
  if((['dashboard','projects','field','factory'].includes(page))&&revision===rows[0].rev&&!processChanged){redraw=false;return}
- db=viewing()?{...blank(),projects:rows[0].payload.projects,events:rows[0].payload.events,changes:rows[0].payload.changes||[]}:rows[0].payload;revision=rows[0].rev;
+ db=shared?{...blank(),projects:rows[0].payload.projects,events:rows[0].payload.events,changes:rows[0].payload.changes||[]}:rows[0].payload;revision=rows[0].rev;
  }catch(err){
   if(background&&revision){redraw=false;return}
-  if(viewing()){db=blank();popup?.close()}
+  if(shared){db=blank();popup?.close()}
   revision=null;lastError='프로젝트 저장소에 연결되지 않았습니다. 관리자에게 연결 설정을 확인하세요.';
  }
  finally{loading=false;lock(false);if(redraw)render()}
 }
 async function saveDB(next){
- if(viewing()||!session||!revision||loading||busy)return false;
+ if(sharedWorkspace()||!session||!revision||loading||busy)return false;
  loading=true;lock(true);let ok=false;
  try{await token();next.projects=next.projects.map(p=>({...p,purchaseComplete:projectPurchaseComplete(p),children:p.children.map(c=>({...c,purchaseComplete:childPurchaseComplete(p,c)}))}));const rows=await request(endpoint+'?rev=eq.'+encodeURIComponent(revision),{rev:crypto.randomUUID(),payload:next},'PATCH');
  if(rows.length!==1){alert('다른 화면에서 먼저 수정되었습니다. 새로고침 후 다시 입력해주세요.');revision=null;return false}
@@ -820,11 +824,12 @@ async function recordFieldPrint(){
 window.addEventListener('beforeprint',()=>{if(page==='field')printPending=true});
 window.addEventListener('afterprint',()=>{if(printPending){printPending=false;recordFieldPrint()}});
 const tabs=[['dashboard','현황판'],['projects','프로젝트'],['calendar','일정'],['purchase','재고·발주'],['field','현장전달용']];
+const representativePages=['quotes','dashboard','calendar','projects'];
 function navigate(next){
  if(loading||next==='factory'&&!factoryMode()
      ||next==='quotes'&&!quoteAccess()
-     ||companyRole()==='representative'&&next!=='quotes'
-    ||viewing()&&!['dashboard','projects','calendar','field','factory'].includes(next))return;
+     ||representative()&&!representativePages.includes(next)
+     ||window.sharedReader===true&&!['dashboard','projects','calendar','field','factory'].includes(next))return;
  page=next;
  document.body.classList.add('workspace-wide');
  for(const button of nav.children)button.classList.toggle('active',button.dataset.page===page);
@@ -839,16 +844,17 @@ function navigate(next){
 }
 function addQuoteTab(){
  if(!quoteAccess()||nav.querySelector('[data-page="quotes"]'))return;
- const button=btn('견적요청서',()=>navigate('quotes'));
+ const button=btn(representative()?'견적 체크':'견적요청서',()=>navigate('quotes'));
  button.dataset.page='quotes';
  nav.append(button);
  quoteWorkflow?.navigation(button);
 }
 window.openOfficeView=()=>{addQuoteTab();return navigate('dashboard');};
 window.openQuoteView=()=>{
- if(companyRole()!=='representative')return;
- nav.replaceChildren();
- nav.hidden=true;
+ if(!representative())return;
+ addQuoteTab();
+ const buttons=representativePages.map(key=>nav.querySelector('[data-page="'+key+'"]')).filter(Boolean);
+ nav.replaceChildren(...buttons);
  return navigate('quotes');
 };
 for(const [key,label] of tabs){
@@ -1615,9 +1621,9 @@ const quoteWorkflow=window.createQuoteWorkflow?.({
  reloadProjects:()=>{revision=null;if(page==='dashboard')void load();}
 });
 setInterval(()=>{
- const publicView=viewing();
+ const overview=viewing();
  const officeOverview=officeProcessAccess()&&['dashboard','projects','calendar'].includes(page);
- if((publicView||officeOverview)&&!document.hidden&&!popup&&!busy&&!loading)void load({background:!publicView});
+ if((overview||officeOverview)&&!document.hidden&&!popup&&!busy&&!loading)void load({background:window.sharedReader!==true});
 },60000);
 setInterval(refreshVisibleProcesses,15000);
 document.addEventListener('visibilitychange',refreshVisibleProcesses);
