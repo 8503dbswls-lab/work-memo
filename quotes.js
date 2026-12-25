@@ -1706,6 +1706,22 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
   mark();
   return bar;
  }
+ function paperChecklistTools(){
+  const tools=append(e('div',undefined,'qt-paper-tools'),e('span','종이 체크리스트'));
+  tools.setAttribute('role','group');
+  tools.setAttribute('aria-label','종이 체크리스트');
+  for(const [title,href] of [
+   ['PDF 열기','./forms/quote-intake-checklist.pdf'],
+   ['인쇄','./forms/quote-intake-print.html?print=1']
+  ]){
+   const link=e('a',title);
+   link.href=href;
+   link.target='_blank';
+   link.rel='noopener';
+   tools.append(link);
+  }
+  return tools;
+ }
  return {
   show(){
    if(!allowed())return;
@@ -1714,7 +1730,8 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
    actions.unshift(alerts.headerButton());
    section(representative()?'견적 체크':'견적요청서',actions);
    pageRoot=e('div',undefined,'qt-list');
-   panel.append(orderFilters(),pageRoot);
+   const toolbar=append(e('div',undefined,'qt-list-toolbar'),orderFilters(),paperChecklistTools());
+   panel.append(toolbar,pageRoot);
    alerts.start();
    return readList();
   },

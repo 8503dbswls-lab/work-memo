@@ -8,6 +8,15 @@
 .qt-receipt-stamp time { font-weight:700; white-space:nowrap; font-variant-numeric:tabular-nums; }
 .qt-dialog input,.qt-dialog select,.qt-dialog textarea { font-size:1rem; }
 .qt-list,.qt-places,.qt-items { display:grid; gap:12px; }
+.qt-list-toolbar { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:7px 12px; margin:0 0 10px; }
+.qt-list-toolbar > .qt-order-filters { margin:0; }
+.qt-paper-tools { display:flex; align-items:center; flex-wrap:wrap; gap:6px; margin-inline-start:auto; }
+.qt-paper-tools > span { color:#526b65; font-size:.85rem; font-weight:650; }
+.qt-paper-tools > a {
+  display:inline-flex; align-items:center; min-height:44px; padding:5px 9px; border:1px solid #b6cac4;
+  border-radius:7px; background:#fff; color:#25413a; font-size:.85rem; font-weight:650; text-decoration:none; white-space:nowrap;
+}
+.qt-paper-tools > a:hover { border-color:#14675c; }
 .qt-places { grid-template-columns:minmax(0,1fr); }
 .qt-location-bar { display:flex; align-items:flex-start; gap:6px; min-width:0; }
 .qt-location-tabs { display:flex; flex:1 1 0; min-width:0; gap:5px; overflow-x:auto; padding:2px; scrollbar-width:thin; }
