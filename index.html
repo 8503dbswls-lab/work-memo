@@ -155,8 +155,8 @@ pw.onkeydown=e=>{if(e.key==='Enter')login.click()}
 logout.onclick=async()=>{if(session){try{await fetch(base+'/auth/v1/logout?scope=local',{method:'POST',headers:{apikey:api,Authorization:'Bearer '+session.access_token},signal:AbortSignal.timeout(5000)})}catch{}}session=null;location.reload()}
 </script>
 <script src="quote-regions.js?v=quote-check-1"></script>
-<script src="quote-alerts.js?v=quote-request-direction-1"></script>
-<script src="quotes.js?v=quote-request-direction-1"></script>
+<script src="quote-alerts.js?v=quote-customer-mail-label-1"></script>
+<script src="quotes.js?v=quote-customer-mail-label-1"></script>
 <script src="workspace.js?v=quote-notifications-1"></script>
 </body>
 </html>

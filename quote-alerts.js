@@ -66,6 +66,11 @@ window.createQuoteAlerts=function createQuoteAlerts({panel,e,append,btn,dialog,s
    task.state=state;
    const title=taskLabels[state];
    task.slot.replaceChildren(...(title?[taskBadge(state,title)]:[]));
+   if(task.mailInstruction){
+    const text=state==='pending'?'고객사에 메일로 전송해 주세요.':state==='done'?'고객사 메일 전송 완료':'';
+    task.mailInstruction.textContent=text;
+    task.mailInstruction.hidden=!text;
+   }
   }
   async function refreshTasks(){
    if(!active()){
@@ -94,10 +99,13 @@ window.createQuoteAlerts=function createQuoteAlerts({panel,e,append,btn,dialog,s
   function alertCard(row){
    const card=e('section',undefined,'qt-alert-entry');
    const outgoing=representative()&&row.kind==='drawing_requested';
+   const mailRequest=!representative()&&row.kind==='drawing_changed'&&row.title==='도면 메일 전송지시';
+   const title=mailRequest?'견적도면 승인됨':outgoing?'검토도면 요청':row.title;
    let seen=outgoing||Boolean(row.receipts?.length);
    const state=e('span',seen?'확인함':'새 알림',seen?'qt-alert-seen':'qt-alert-new');
    state.hidden=outgoing;
    const task={slot:e('span',undefined,'qt-alert-task')};
+   if(mailRequest){task.mailInstruction=e('p');task.mailInstruction.hidden=true;}
    showTask(task,outgoing?'sent':row.task_state);
    tasks.set(row.id,task);
    const actions=e('div',undefined,'qt-alert-actions');
@@ -121,11 +129,12 @@ window.createQuoteAlerts=function createQuoteAlerts({panel,e,append,btn,dialog,s
    });
    confirm.hidden=seen;
    if(!seen)card.classList.add('qt-alert-unread');
-   card.append(append(e('div',undefined,'qt-alert-heading'),e('h2',outgoing?'검토도면 요청':row.title),
+   card.append(append(e('div',undefined,'qt-alert-heading'),e('h2',title),
     append(e('div',undefined,'qt-alert-flags'),task.slot,state)),
     e('p',[row.quote?.quote_number,row.quote?.company_name].filter(Boolean).join(' · '),'qt-alert-quote'),
     e('small',[row.actor_name,changedAtText(row.recorded_at)].filter(Boolean).join(' · ')));
    if(row.detail)card.append(e('p',row.detail,'qt-preline'));
+   if(task.mailInstruction)card.append(task.mailInstruction);
    card.append(append(actions,view,confirm));
    return card;
   }

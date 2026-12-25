@@ -51,6 +51,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
  const drawingStates={requested:'검토도면 요청',review_pending:'대표님 확인 대기',changes_requested:'보완 지시',
   send_requested:'사무실 전송 대기',sent:'견적도면 전송완료'};
  const drawingActions={uploaded:'견적도면 등록',changes_requested:'보완지시',send_requested:'메일 전송지시',sent:'견적도면 전송완료'};
+ const officeMailRequest='고객사 메일 전송 요청';
  const decisionLabels={confirm:'발주 확정',hold:'보류',discard:'폐기',reopen:'검토로 되돌리기'};
  const availableDecisions={pending:['confirm','hold','discard'],held:['confirm','reopen','discard'],discarded:['reopen'],confirmed:[]};
  const label=(entries,value)=>entries.find(([key])=>key===value)?.[1]||'';
@@ -1066,7 +1067,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
  const representativeDrawingTasks={requested:'sent',review_pending:'pending',changes_requested:'done',send_requested:'done',sent:'done'};
  function drawingBadge(state,suffix='',inactive=false){
   const task=(office()?officeDrawingTasks:representativeDrawingTasks)[state];
-  const title=(task==='sent'?'검토도면 요청 보냄':drawingStates[state])+suffix;
+  const title=(task==='sent'?'검토도면 요청 보냄':office()&&state==='send_requested'?officeMailRequest:drawingStates[state])+suffix;
   const badge=taskBadge(inactive&&task==='pending'?'closed':task,title);
   badge.classList.add('qt-drawing-badge');
   return badge;
@@ -1370,7 +1371,8 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
    const events=e('ol',undefined,'qt-drawing-events');
    for(const event of drawing.events||[]){
     const method=event.action==='sent'?(event.actor_role==='representative'?' · 대표님 전송':' · 사무실 전송'):'';
-    const row=append(e('li'),e('span',drawingActions[event.action]+method),
+    const action=office()&&event.action==='send_requested'?officeMailRequest:drawingActions[event.action];
+    const row=append(e('li'),e('span',action+method),
      e('small',event.actor_name+' · '+changedAtText(event.recorded_at)));
     if(event.note)row.append(e('p',event.note,'qt-preline'));
     events.append(row);
