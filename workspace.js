@@ -837,6 +837,7 @@ function addQuoteTab(){
  const button=btn('견적요청서',()=>navigate('quotes'));
  button.dataset.page='quotes';
  nav.append(button);
+ quoteWorkflow?.navigation(button);
 }
 window.openOfficeView=()=>{addQuoteTab();return navigate('dashboard');};
 window.openQuoteView=()=>{

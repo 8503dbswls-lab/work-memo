@@ -11,7 +11,7 @@ textarea{font:inherit;color:inherit;border:1px solid #d7e1de;background:white;pa
 [hidden]{display:none!important}#accessBadge{display:inline-block;color:#14675c;font-size:12px}dialog{max-height:90vh;overflow:auto}
 </style>
 <link rel="stylesheet" href="workspace.css?v=project-process-sync-1">
-<link rel="stylesheet" href="quotes.css?v=quote-review-drawing-requests-1">
+<link rel="stylesheet" href="quotes.css?v=quote-notifications-1">
 </head>
 <body>
 <section id=gate><h1>피엔디산업 업무관리</h1><p>이메일로 로그인하세요.</p>
@@ -31,7 +31,7 @@ textarea{font:inherit;color:inherit;border:1px solid #d7e1de;background:white;pa
 </section>
 <script>
 const base='https://kixdwmfewvbiwwcrbzmx.supabase.co',api='sb_publishable_9ATHhB-1Q3hO-1mo_9aHWg_j1M6pRTq';
-let session,busy=false,recoveryToken=null;
+let session,busy=false,recoveryToken=null,refreshingSession=null;
 async function request(path,body,method=body?'POST':'GET',publicRead=false){
  const headers={apikey:api,'Content-Type':'application/json'}
  if(path.startsWith('/rest')&&session&&!publicRead){headers.Authorization='Bearer '+session.access_token;headers.Prefer='return=representation'}
@@ -40,7 +40,9 @@ async function request(path,body,method=body?'POST':'GET',publicRead=false){
  return r.json()
 }
 async function token(){
- if(Date.now()>session.until-90000)await authenticate('refresh_token',{refresh_token:session.refresh_token})
+ if(Date.now()<=session.until-90000)return
+ refreshingSession??=authenticate('refresh_token',{refresh_token:session.refresh_token}).finally(()=>{refreshingSession=null})
+ await refreshingSession
 }
 async function storageRequest(path,{method='GET',body}={}){
  await token();
@@ -153,7 +155,8 @@ pw.onkeydown=e=>{if(e.key==='Enter')login.click()}
 logout.onclick=async()=>{if(session){try{await fetch(base+'/auth/v1/logout?scope=local',{method:'POST',headers:{apikey:api,Authorization:'Bearer '+session.access_token},signal:AbortSignal.timeout(5000)})}catch{}}session=null;location.reload()}
 </script>
 <script src="quote-regions.js?v=quote-check-1"></script>
-<script src="quotes.js?v=quote-review-drawing-requests-1"></script>
-<script src="workspace.js?v=quote-reference-photos-1"></script>
+<script src="quote-alerts.js?v=quote-notifications-1"></script>
+<script src="quotes.js?v=quote-notifications-1"></script>
+<script src="workspace.js?v=quote-notifications-1"></script>
 </body>
 </html>
