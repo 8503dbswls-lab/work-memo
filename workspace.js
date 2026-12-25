@@ -936,6 +936,8 @@ function dashboard(){
  const pendingDue=caption('납기일 미확정',uncertain.length+'건');
  pendingDue.title='미출고 프로젝트 중 예정 또는 날짜 미정 · 중복 제외';
  panel.append(append(metrics,caption('진행 제품',open.length+'건'),pendingDue,caption('7일 이내 납기',soon.length+'건'),caption('납기 초과',late.length+'건',late.length?'danger':''),caption('설치 대기',open.filter(c=>c.dates.ship&&c.install&&!c.dates.install).length+'건')));
+ const pendingProduction=quoteWorkflow?.pendingProductionMetric?.();
+ if(pendingProduction)metrics.append(pendingProduction);
  const changes=[...(db.changes||[])].sort((a,b)=>String(b.changedAt).localeCompare(String(a.changedAt)));
  {
   const top=append(e('div',undefined,'ws-top'),e('h2','특이사항 및 변동사항'),btn('전체 변동 이력',()=>changeHistoryDialog(changes)));
@@ -1610,7 +1612,7 @@ function reviewDialog(){
 }
 const quoteWorkflow=window.createQuoteWorkflow?.({
  panel,e,append,btn,section,input,dialog,table,request,storageRequest,token,today,validDate,changedAtText,role:companyRole,
- reloadProjects:()=>{revision=null;}
+ reloadProjects:()=>{revision=null;if(page==='dashboard')void load();}
 });
 setInterval(()=>{
  const publicView=viewing();

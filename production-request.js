@@ -145,10 +145,11 @@ window.createProductionRequests=function createProductionRequests(ui){
     names.splice(names.indexOf(record),1);entry.remove();updateTitles();
    },'qt-plain'));
    const kind=field(fields,'품목 종류',item,'kind',{choices:kinds});
-   field(fields,'품목명',item,'product');
-   field(fields,'수량',item,'qty',{type:'number'});
+   const product=field(fields,'품목명',item,'product');
+   const qty=field(fields,'수량',item,'qty',{type:'number'});
    field(fields,'단위·확인',item,'unit',{placeholder:'예: EA'});
-   field(fields,'설치 방식',item,'install',{choices:installation});
+   const install=field(fields,'설치 방식',item,'install',{choices:installation});
+   record.inputs={product,qty,install};
    field(fields,'재질',item,'material',{placeholder:'예: SUS304, SPCC'});
    field(fields,'도장·색상',item,'color',{placeholder:'예: 아이보리, 도장 없음'});
    const door=field(fields,'도어 방향 (기존 양식 번호)',item,'door_direction',{choices:doorPositions.flat().map(number=>[number,number+'번'])});
@@ -171,7 +172,7 @@ window.createProductionRequests=function createProductionRequests(ui){
    body.items.push(item);add(item);
   }));
   form.append(header,conditions,delivery);
-  return {form,company};
+  return {form,company,entries:names};
  }
 
  function normalized(body){
@@ -255,7 +256,7 @@ window.createProductionRequests=function createProductionRequests(ui){
     if(!active(d))return;
     edits=structuredClone(doc?.body||fromQuote(order));
     const lockedIds=new Set((issued?.items||[]).map(item=>item.id));
-    const {form,company}=editor(edits,lockedIds),feedback=status();
+    const {form,company,entries}=editor(edits,lockedIds),feedback=status();
     let attempt=null;
     const controls=e('div',undefined,'pr-save-actions');
     const save=btn('임시저장',()=>submit('save'));
@@ -265,16 +266,23 @@ window.createProductionRequests=function createProductionRequests(ui){
     controls.append(save,complete,cancel,refresh);
     heading.textContent='생산요청서 수정·보완';message.textContent='';
     root.replaceChildren(e('p',together(order.snapshot.quote_number,order.project_no,revision((doc?.edition||0)+1)),'qt-doc-ref'),
-     form,feedback,controls,e('p','보완 완료하면 프로젝트 현황과 일정에 반영돼요.'));
+     form,feedback,controls,e('p','품목별 수량과 설치 방식을 확인한 뒤 보완 완료하면 프로젝트 현황과 일정에 반영돼요.'));
     d.scrollTop=0;
     async function submit(action){
      if(saving||!refresh.hidden)return;
      const bad=form.querySelector('input:invalid');
      if(bad){bad.reportValidity();return;}
      const body=normalized(edits);
-     if(action==='complete'&&!body.company_name){feedback.textContent='업체명을 입력해 주세요.';company.focus();return;}
-     if(action==='complete'&&body.items.some(item=>!item.product)){
-      feedback.textContent='납품 품목의 이름을 입력해 주세요.';return;
+     if(action==='complete'){
+      if(!body.company_name){feedback.textContent='업체명을 입력해 주세요.';company.focus();return;}
+      const required=[['product','품목명'],['qty','수량'],['install','설치 방식']];
+      for(const [index,item] of body.items.entries()){
+       const missing=required.filter(([key])=>!item[key]);
+       if(!missing.length)continue;
+       feedback.textContent='품목 '+(index+1)+' · '+missing.map(([,title])=>title).join(', ')+'을 입력해 주세요.';
+       entries[index].inputs[missing[0][0]].focus();
+       return;
+      }
      }
      const signature=JSON.stringify([action,body]);
      if(attempt?.signature!==signature)attempt={signature,id:crypto.randomUUID()};

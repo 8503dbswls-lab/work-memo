@@ -1706,6 +1706,59 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
   mark();
   return bar;
  }
+ async function readProductionQueue(limit,offset=0){
+  const result=await canCall(rpc+'workmemo_pending_production_requests',{p_limit:limit,p_offset:offset});
+  if(!Number.isSafeInteger(result?.total)||!Array.isArray(result.rows))throw Error('Invalid production queue');
+  return result;
+ }
+ function pendingProductionMetric(){
+  if(!office())return null;
+  const count=e('strong','확인 중'),metric=append(btn('',productionQueueDialog,'ws-metric qt-production-queue-metric'),
+   e('small','보완 대기'),count);
+  void readProductionQueue(0).then(({total})=>{
+   count.textContent=total+'건';
+   metric.classList.toggle('danger',total>0);
+  }).catch(()=>{count.textContent='확인 실패';});
+  return metric;
+ }
+ function productionQueueDialog(){
+  if(!office())return;
+  const d=dialog('생산요청서 보완 대기');d.classList.add('qt-dialog');
+  const list=e('div',undefined,'qt-list'),message=status();
+  let offset=0;
+  const more=btn('더 보기',()=>void load()),retry=btn('다시 불러오기',()=>void load());
+  more.hidden=retry.hidden=true;
+  d.append(list,message,append(e('div',undefined,'ws-actions'),more,retry,btn('닫기',()=>d.close())));
+  void load();
+  async function load(){
+   more.disabled=retry.disabled=true;
+   message.textContent='보완 대기 건을 불러오는 중…';
+   try{
+    const {total,rows}=await readProductionQueue(25,offset);
+    if(!dialogActive(d))return;
+    for(const row of rows){
+     const address=row.delivery_scope==='overseas'?'해외·수출':row.address;
+     const place=[row.site_name,address].filter(Boolean).join(' · ')||'납품처 미입력';
+     const due=row.due?dueText(row):row.due_note||dueText(row);
+     const reference=[row.quote_number,'확정 '+changedAtText(row.confirmed_at)].filter(Boolean).join(' · ');
+     const detail=append(e('div'),e('h3',row.project_no+' · '+(row.company_name||'업체명 미입력')),
+      e('p',place),e('p','납기 '+due),e('small',reference));
+     const actions=append(e('div',undefined,'qt-list-actions'),
+      btn('생산요청서 초안 보기',()=>draftDocument(row.quote_id,row.location_id)));
+     list.append(append(e('article',undefined,'qt-list-record'),detail,actions));
+    }
+    if(!offset&&!rows.length)list.replaceChildren(e('p','보완 대기 중인 생산요청서가 없습니다.','ws-empty'));
+    offset+=rows.length;
+    more.hidden=!rows.length||offset>=total;
+    retry.hidden=true;
+    message.textContent='';
+   }catch{
+    if(!dialogActive(d))return;
+    more.hidden=true;retry.hidden=false;
+    message.textContent='보완 대기 건을 불러오지 못했어요.';
+   }finally{more.disabled=retry.disabled=false;}
+  }
+ }
  function paperChecklistTools(){
   const tools=append(e('div',undefined,'qt-paper-tools'),e('span','종이 체크리스트'));
   tools.setAttribute('role','group');
@@ -1736,6 +1789,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
    return readList();
   },
   navigation(button){alerts.navigation(button);alerts.start();},
+  pendingProductionMetric,
   refresh(){void alerts.refresh();return readList();}
  };
 };
