@@ -32,8 +32,9 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
  const installation=[['finished','완제품 설치'],['assembly','현장 조립·설치'],['transport','이송만 (설치 없음)']];
  const material=[['sus304','SUS304'],['steel','스틸'],['other','기타']];
  const paint=[['ivory','아이보리'],['custom','지정 색상'],['none','도장 없음']];
- const doorOperation=[['manual','수동'],['auto','자동']];
+ const doorOperation=[['manual','수동문'],['auto','자동문']];
  const doorStyle=[['swing','여닫이'],['slide','슬라이드']];
+ const doorStyleByOperation=new Map([['manual','swing'],['auto','slide']]);
  const doorDirection=Array.from({length:10},(_,i)=>[String(i+1),(i+1)+'번']);
  const dimensionAxes=[['w','가로 W'],['d','깊이 D'],['h','높이 H']];
  const dimensions=[['outer','외측 치수',dimensionAxes],['inner','내측 치수',dimensionAxes]];
@@ -445,10 +446,9 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
    if(item.kind==='other')extra.open=true;
    if(item.kind==='air_shower'||item.kind==='pass_box'){
     if(item.kind==='air_shower')occupantField(special,detail);
-    const doors=e('div',undefined,'qt-quick-grid');
-    quickChoice(doors,'도어 작동',detail,'door_operation',doorOperation);
-    quickChoice(doors,'도어 방식',detail,'door_style',doorStyle);
-    special.append(doors);
+    quickChoice(special,'도어 작동',detail,'door_operation',doorOperation,{change:value=>{
+     detail.door_style=doorStyleByOperation.get(value)||'';
+    }});
     const airShower=item.kind==='air_shower';
     if(airShower){
      quickChoice(special,'도어 방향 (기존 양식 번호)',detail,'door_direction',doorDirection);
@@ -818,7 +818,8 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
    const sizes=axes.map(([axis])=>x[key+'_'+axis]);
    if(sizes.some(Boolean))parts.push(title+' '+sizes.map(v=>v||'미확인').join(' × ')+' mm');
   }
-  const door=[label(doorOperation,x.door_operation),label(doorStyle,x.door_style),label(doorDirection,x.door_direction)].filter(Boolean);
+  const style=label(doorStyle,x.door_style)||label(doorStyle,doorStyleByOperation.get(x.door_operation));
+  const door=[label(doorOperation,x.door_operation),style,label(doorDirection,x.door_direction)].filter(Boolean);
   if(door.length)parts.push('도어 '+door.join(' · '));
   for(const [key,title] of [['filter_size','필터'],['damper_size','댐퍼']])
    if(x[key])parts.push(title+' '+x[key]);
