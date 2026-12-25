@@ -73,7 +73,8 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
  const readQuote=id=>canCall(quotePath+'?select=*,'+orderRelation+'&id=eq.'+encodeURIComponent(id));
  const dialogActive=node=>node.isConnected&&node.open;
  const orderBadge=(state,suffix='')=>e('span',label(orderStatuses,state)+suffix,'qt-order-badge qt-order-'+state);
- const alerts=window.createQuoteAlerts({panel,e,append,btn,dialog,status,canCall,allowed,changedAtText,
+ const taskBadge=(state,text)=>e('span',text,'qt-task qt-task-'+(state==='done'&&representative()?'representative-done':state));
+ const alerts=window.createQuoteAlerts({panel,e,append,btn,dialog,status,canCall,allowed,changedAtText,taskBadge,
   openQuote:row=>quoteDocument(row.quote_id,row.location_id,0,row)});
  let pageRoot=null, pageVersion=0, list=[], pageSize=40, listFilter='all';
 
@@ -1061,7 +1062,15 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
 
  const drawingRevision=drawing=>'Rev '+String(drawing.revision).padStart(2,'0');
  const drawingItemKey=(placeId,itemId)=>placeId+'/'+itemId;
- const drawingBadge=(state,suffix='')=>e('span',drawingStates[state]+suffix,'qt-drawing-badge qt-drawing-'+state);
+ const officeDrawingTasks={requested:'pending',review_pending:'done',changes_requested:'pending',send_requested:'pending',sent:'done'};
+ const representativeDrawingTasks={review_pending:'pending',changes_requested:'done',send_requested:'done',sent:'done'};
+ function drawingBadge(state,suffix='',inactive=false){
+  const task=(office()?officeDrawingTasks:representativeDrawingTasks)[state],title=drawingStates[state]+suffix;
+  if(!task)return e('span',title,'qt-drawing-badge qt-drawing-'+state);
+  const badge=taskBadge(inactive&&task==='pending'?'closed':task,title);
+  badge.classList.add('qt-drawing-badge');
+  return badge;
+ }
 
  async function readDrawingRows(query){
   const rows=[],limit=200;
@@ -1110,10 +1119,11 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
   return append(e('div',undefined,'qt-source-file'),e('span',file.name),download,message);
  }
 
- function drawingRequestRecord(row){
+ function drawingRequestRecord(row,inactive=false){
   const record=append(e('section',undefined,'qt-drawing-request-record'),
    append(e('div',undefined,'qt-drawing-request-meta'),e('strong',label(drawingDirections,row.direction)),
-    row.fulfilled_drawing_id?e('span','견적도면 등록됨','qt-resolved'):drawingBadge('requested')),
+    row.fulfilled_drawing_id?taskBadge('done','견적도면 등록됨'):
+     inactive?taskBadge('closed','이전 요청'):drawingBadge('requested')),
    e('small',row.requested_by_name+' · '+changedAtText(row.requested_at)));
   if(row.note)record.append(e('p',row.note,'qt-preline'));
   if(row.source_files.length)record.append(append(e('div',undefined,'qt-photo-list'),...row.source_files.map(drawingSourceFile)));
@@ -1354,7 +1364,8 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
  function drawingHistory(drawings,showAllFiles=false){
   const history=disclosure('도면 변동사항');
   drawings.forEach((drawing,index)=>{
-   const record=append(e('section',undefined,'qt-drawing-revision'),e('strong',drawingRevision(drawing)),drawingBadge(drawing.status));
+   const record=append(e('section',undefined,'qt-drawing-revision'),e('strong',drawingRevision(drawing)),
+    drawingBadge(drawing.status,'',index>0||showAllFiles));
    if(index>0||showAllFiles)record.append(drawingFiles(drawing));
    const events=e('ol',undefined,'qt-drawing-events');
    for(const event of drawing.events||[]){
@@ -1377,14 +1388,15 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
    const card=append(e('section',undefined,'qt-drawing-item'),e('h5','품목 '+(index+1)+' · '+itemName(item)));
    card.dataset.drawingItem=item.id;
    if(currentRequest){
-    card.append(drawingRequestRecord(currentRequest));
-    if(itemRequests.length>1)card.append(append(disclosure('이전 검토도면 요청'),...itemRequests.slice(1).map(drawingRequestRecord)));
+    card.append(drawingRequestRecord(currentRequest,state==='discarded'));
+    if(itemRequests.length>1)card.append(append(disclosure('이전 검토도면 요청'),...itemRequests.slice(1).map(row=>drawingRequestRecord(row,true))));
    }
    if(requests&&representative()&&['pending','held'].includes(state)){
     card.append(btn(currentRequest?'검토도면 다시 요청':'검토도면 요청',()=>startRequest(place,item,currentRequest),latest?'':'primary'));
    }
    if(latest){
-    card.append(append(e('div',undefined,'qt-drawing-meta'),e('strong',drawingRevision(latest)),drawingBadge(latest.status)),drawingFiles(latest));
+    card.append(append(e('div',undefined,'qt-drawing-meta'),e('strong',drawingRevision(latest)),
+     drawingBadge(latest.status,'',state==='discarded')),drawingFiles(latest));
     const current=latest.events?.[0];
     if(current)card.append(e('small',current.actor_name+' · '+changedAtText(current.recorded_at)));
     if(current?.note&&latest.status==='changes_requested')card.append(e('p','보완 메모 · '+current.note,'qt-preline qt-drawing-memo-current'));
@@ -1481,7 +1493,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
    if(removedRequests.length){
     const previous=disclosure('이전 품목 검토도면 요청');
     for(const [,history] of removedRequests)previous.append(append(e('section',undefined,'qt-drawing-item'),
-     e('h5',history[0].item_label),...history.map(drawingRequestRecord)));
+     e('h5',history[0].item_label),...history.map(row=>drawingRequestRecord(row,true))));
     wrapper.append(previous);
    }
    if(events.length)wrapper.append(orderHistory(events));
@@ -1490,7 +1502,8 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
    if(!requests.length)revisions.append(e('p','등록된 보완 요청이 없습니다.'));
    for(const r of requests){
     const card=append(e('article',undefined,'qt-request'),
-     append(e('div',undefined,'qt-heading'),e('strong',r.field_name),e('span',r.resolved_at?'처리 완료':'확인 필요',r.resolved_at?'qt-resolved':'qt-pending')),
+     append(e('div',undefined,'qt-heading'),e('strong',r.field_name),
+      r.resolved_at?taskBadge('done','처리 완료'):taskBadge(representative()?'pending':'neutral','확인 필요')),
      e('small',r.target_label+' · '+r.requester_name+' · '+changedAtText(r.requested_at)),
      e('p',r.request_text,'qt-preline'));
     card.dataset.quoteRequest=r.id;

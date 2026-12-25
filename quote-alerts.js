@@ -1,11 +1,14 @@
 /* In-app alerts for the office and representative quote workflow. */
 'use strict';
-window.createQuoteAlerts=function createQuoteAlerts({panel,e,append,btn,dialog,status,canCall,allowed,changedAtText,openQuote}){
+window.createQuoteAlerts=function createQuoteAlerts({panel,e,append,btn,dialog,status,canCall,allowed,changedAtText,taskBadge,openQuote}){
  const api='/rest/v1/';
- const feedPath=api+'workmemo_quote_alerts?select=id,quote_id,location_id,item_id,request_id,kind,title,detail,actor_name,recorded_at,'+
+ const alertPath=api+'workmemo_quote_alerts';
+ const taskField='task_state:workmemo_quote_alert_task';
+ const feedPath=alertPath+'?select=id,quote_id,location_id,item_id,request_id,kind,title,detail,actor_name,recorded_at,'+taskField+','+
   'quote:workmemo_quotes(quote_number,company_name),receipts:workmemo_quote_alert_reads(read_at)&order=id.desc';
+ const taskLabels={pending:'작업 필요',done:'처리 완료',closed:'이전 요청'};
  const pageSize=20;
- let started=false,version=0,unread={total:0,quotes:{}},headerNumber=null,navNumber=null;
+ let started=false,version=0,unread={total:0,quotes:{}},headerNumber=null,navNumber=null,refreshOpenTasks=null;
 
  function paintBadge(node,count,text){
   if(!node?.isConnected)return;
@@ -33,8 +36,13 @@ window.createQuoteAlerts=function createQuoteAlerts({panel,e,append,btn,dialog,s
  function start(){
   if(started||!allowed())return;
   started=true;
-  setInterval(refresh,15000);
-  document.addEventListener('visibilitychange',refresh);
+  const refreshVisible=()=>{
+   if(!allowed()||document.hidden)return;
+   void refresh();
+   void refreshOpenTasks?.();
+  };
+  setInterval(refreshVisible,15000);
+  document.addEventListener('visibilitychange',refreshVisible);
   void refresh();
  }
  async function markRead(id){
@@ -46,16 +54,50 @@ window.createQuoteAlerts=function createQuoteAlerts({panel,e,append,btn,dialog,s
   if(!allowed())return;
   const d=dialog('견적 알림');d.classList.add('qt-dialog','qt-alert-dialog');
   const entries=e('div',undefined,'qt-alert-feed'),message=status();
-  let before=null,loading=false;
+  const tasks=new Map();
+  let before=null,loading=false,checkingTasks=false;
   const more=btn('이전 알림 더 보기',()=>load(false)),reload=btn('새로고침',()=>load(true));
   more.hidden=true;
   d.append(append(e('div',undefined,'qt-alert-actions'),reload,btn('닫기',()=>d.close())),entries,message,more);
   const active=()=>d.isConnected&&d.open;
 
+  function showTask(task,state){
+   if(task.state===state)return;
+   task.state=state;
+   const title=taskLabels[state];
+   task.slot.replaceChildren(...(title?[taskBadge(state,title)]:[]));
+  }
+  async function refreshTasks(){
+   if(!active()){
+    if(refreshOpenTasks===refreshTasks)refreshOpenTasks=null;
+    return;
+   }
+   if(loading||checkingTasks)return;
+   const waiting=[...tasks].filter(([,task])=>task.state==='pending'||task.state==='closed');
+   if(!waiting.length)return;
+   checkingTasks=true;
+   try{
+    for(let i=0;i<waiting.length&&active();i+=75){
+     const batch=new Map(waiting.slice(i,i+75));
+     const rows=await canCall(alertPath+'?select=id,'+taskField+'&id=in.('+[...batch.keys()].join(',')+')');
+     if(!active())return;
+     for(const row of rows){
+      const task=tasks.get(row.id);
+      if(task===batch.get(row.id)&&task)showTask(task,row.task_state);
+     }
+    }
+   }catch{/* Keep the displayed state until the next refresh. */}
+   finally{checkingTasks=false;}
+  }
+  refreshOpenTasks=refreshTasks;
+
   function alertCard(row){
    const card=e('section',undefined,'qt-alert-entry');
    let seen=Boolean(row.receipts?.length);
    const state=e('span',seen?'확인함':'새 알림',seen?'qt-alert-seen':'qt-alert-new');
+   const task={slot:e('span',undefined,'qt-alert-task')};
+   showTask(task,row.task_state);
+   tasks.set(row.id,task);
    const actions=e('div',undefined,'qt-alert-actions');
    const view=btn('견적 보기',async()=>{
     view.disabled=true;
@@ -77,7 +119,8 @@ window.createQuoteAlerts=function createQuoteAlerts({panel,e,append,btn,dialog,s
    });
    confirm.hidden=seen;
    if(!seen)card.classList.add('qt-alert-unread');
-   card.append(append(e('div',undefined,'qt-alert-heading'),e('h2',row.title),state),
+   card.append(append(e('div',undefined,'qt-alert-heading'),e('h2',row.title),
+    append(e('div',undefined,'qt-alert-flags'),task.slot,state)),
     e('p',[row.quote?.quote_number,row.quote?.company_name].filter(Boolean).join(' · '),'qt-alert-quote'),
     e('small',[row.actor_name,changedAtText(row.recorded_at)].filter(Boolean).join(' · ')));
    if(row.detail)card.append(e('p',row.detail,'qt-preline'));
@@ -95,7 +138,7 @@ window.createQuoteAlerts=function createQuoteAlerts({panel,e,append,btn,dialog,s
     if(!active())return;
     if(!Array.isArray(rows))throw Error('Alert feed unavailable');
     const page=rows.slice(0,pageSize);
-    if(reset){entries.replaceChildren();d.scrollTop=0;}
+    if(reset){entries.replaceChildren();tasks.clear();d.scrollTop=0;}
     if(!page.length&&reset)entries.append(e('p','아직 도착한 견적 알림이 없어요.'));
     entries.append(...page.map(alertCard));
     before=page.at(-1)?.id??null;
