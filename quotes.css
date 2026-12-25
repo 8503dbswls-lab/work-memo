@@ -26,6 +26,8 @@
 .qt-list-record button { flex:none; font-size:.9rem; border:1px solid #c7d8d4; padding:7px 9px; }
 .qt-list-actions { display:flex; flex-wrap:wrap; gap:6px; max-width:100%; }
 .qt-list-actions button { min-height:42px; }
+.qt-list-drafts { display:flex; flex-wrap:wrap; align-items:center; gap:5px 8px; margin-top:8px; }
+.qt-list-record .qt-draft-link { min-height:42px; background:#eff8f3; color:#1d5948; border-color:#b5d3c4; font-weight:700; }
 .qt-alert-button { display:inline-flex; align-items:center; justify-content:center; gap:6px; }
 .qt-alert-number,.qt-alert-new,.qt-quote-alert-count {
   background:#e7f0fb; color:#254d75; border-color:#bfd3e8; font-weight:750;
@@ -171,6 +173,7 @@
 .qt-order-badge { width:max-content; flex-shrink:0; padding:2px 6px; border-radius:5px; font-size:.85rem; font-weight:700; }
 .qt-order-pending { background:#eef3f2; color:#39524b; }
 .qt-order-confirmed { background:#e1f0e9; color:#1d5948; }
+.qt-confirm-receipt { display:block; margin:0 0 9px; }
 .qt-order-held { background:#fff1d9; color:#784600; }
 .qt-order-discarded { background:#f3e7e7; color:#813c3c; }
 .qt-doc-ref { display:block; font-size:.78rem; color:#526b65; margin-top:7px; font-variant-numeric:tabular-nums; }

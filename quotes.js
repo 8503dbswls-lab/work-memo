@@ -858,10 +858,18 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
   return card;
  }
 
- async function draftDocument(id,locationId){
+ async function draftDocument(id,locationId,confirmedProjectNo=''){
   if(!allowed())return;
   const d=dialog('생산요청서 초안');d.classList.add('qt-dialog','qt-document');
   const message=status('생산요청서 초안을 불러오는 중…');
+  if(confirmedProjectNo){
+   const saved=orderBadge('confirmed',' 완료 · '+confirmedProjectNo);
+   saved.classList.add('qt-confirm-receipt');
+   saved.setAttribute('role','status');
+   d.append(saved);
+  }
+  const retry=btn('초안 다시 불러오기',()=>draftDocument(id,locationId,confirmedProjectNo));
+  retry.hidden=true;
   d.append(message);
   try{
    const [order]=await canCall(orderPath+'?select=project_no,snapshot,confirmed_at&quote_id=eq.'+
@@ -876,9 +884,13 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
     e('span','사무실 보완 대기','qt-order-badge qt-order-pending')));
    documentPlace(d,s.location,0);
    message.textContent='';
-  }catch{message.textContent='생산요청서 초안을 불러오지 못했습니다.';}
+  }catch{
+   if(!dialogActive(d))return;
+   message.textContent='생산요청서 초안을 불러오지 못했습니다.';
+   retry.hidden=false;
+  }
   d.append(append(e('div',undefined,'qt-actions ws-actions'),
-   btn('견적요청서로 돌아가기',()=>quoteDocument(id,locationId)),btn('닫기',()=>d.close())));
+   retry,btn('견적요청서로 돌아가기',()=>quoteDocument(id,locationId)),btn('닫기',()=>d.close())));
  }
 
  function confirmationSummary(place,index){
@@ -1014,7 +1026,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
      if(result.result==='saved'){
       if(dialogActive(d)){
        if(multiple)showConfirmed(selection,result.locations);
-       else if(confirm)await draftDocument(id,place.id);
+       else if(confirm)await draftDocument(id,place.id,result.project_no);
        else await goBack();
       }
       await readList();
@@ -1609,6 +1621,11 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
    const states=e('div',undefined,'qt-order-states');
    for(const [state] of orderStatuses)if(counts[state]>0)states.append(orderBadge(state,' '+counts[state]+'곳'));
    info.append(states);
+   const drafts=e('div',undefined,'qt-list-drafts');
+   for(const order of quote.orders||[])if(order.status==='confirmed'&&order.project_no){
+    drafts.append(btn(order.project_no+' 생산요청서 초안 보기',()=>draftDocument(quote.id,order.location_id),'qt-draft-link'));
+   }
+   if(drafts.childElementCount)info.append(append(drafts,e('small','사무실 보완 대기')));
    const drawingCounts=quote.workmemo_quote_drawing_summary||{};
    const drawingStatesBox=e('div',undefined,'qt-drawing-meta');
    for(const state of Object.keys(drawingStates)){
