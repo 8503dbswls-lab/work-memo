@@ -1599,7 +1599,8 @@ function reviewDialog(){
  },'검토 기록 저장')
 }
 const quoteWorkflow=window.createQuoteWorkflow?.({
- panel,e,append,btn,section,input,dialog,table,request,storageRequest,token,today,validDate,changedAtText,role:companyRole
+ panel,e,append,btn,section,input,dialog,table,request,storageRequest,token,today,validDate,changedAtText,role:companyRole,
+ reloadProjects:()=>{revision=null;}
 });
 setInterval(()=>{if(viewing()&&!document.hidden&&!popup&&!busy&&!loading)load()},60000);
 setInterval(refreshVisibleProcesses,15000);
