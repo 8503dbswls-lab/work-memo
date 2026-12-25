@@ -220,4 +220,44 @@
   .qt-list-record button { min-height:42px; }
   .qt-dimension-grid { gap:4px; }
   .qt-quick-grid { grid-template-columns:minmax(0,1fr); }
+  .qt-new-intake { width:calc(100% - 16px); padding:10px 11px; scroll-padding:10px 0 60px; }
+  .qt-new-intake .qt-receipt-heading { gap:8px; margin-bottom:7px; }
+  .qt-new-intake .qt-receipt-heading h1 { font-size:1.15rem; }
+  .qt-new-intake .qt-receipt-stamp { font-size:.75rem; }
+  .qt-new-intake .qt-receipt-stamp small { font-size:.69rem; }
+  .qt-new-intake .qt-choice-group legend { margin-bottom:2px; font-size:.85rem; }
+  .qt-new-intake .qt-choice-row { gap:4px; }
+  .qt-new-intake .qt-choice > span {
+    justify-content:center; min-height:44px; margin-top:0; padding:4px 6px;
+    font-size:.85rem; line-height:1.25; text-align:center;
+  }
+  .qt-new-intake .qt-intake-company > .qt-choice-row {
+    display:grid; grid-template-columns:repeat(3,minmax(0,1fr));
+  }
+  .qt-new-intake .qt-places { gap:5px; margin-top:5px; }
+  .qt-new-intake .qt-location-tab,.qt-new-intake .qt-location-add { padding:5px 7px; font-size:.82rem; }
+  .qt-new-intake .qt-place,.qt-new-intake .qt-item { padding:8px; }
+  .qt-new-intake .qt-place { margin:0; }
+  .qt-new-intake .qt-place h3,.qt-new-intake .qt-item h4 { font-size:.92rem; }
+  .qt-new-intake .qt-intake-heading { gap:4px 6px; }
+  .qt-new-intake .qt-intake-site { gap:5px; }
+  .qt-new-intake .qt-intake-site > label { margin:3px 0; font-size:.85rem; }
+  .qt-new-intake .qt-intake-site > button { margin-bottom:3px; padding-inline:7px; }
+  .qt-new-intake .qt-due { align-items:center; gap:5px; margin:5px 0 7px; }
+  .qt-new-intake .qt-due > .ws-check { min-height:42px; margin:0; }
+  .qt-new-intake .qt-clear,.qt-new-intake .qt-calendar summary { min-height:42px; padding:8px; font-size:.85rem; }
+  .qt-new-intake .qt-items > .qt-item:only-child > .qt-heading { display:none; }
+  .qt-new-intake .qt-item .qt-quick-stack,.qt-new-intake .qt-item-intake { gap:6px; }
+  .qt-new-intake .qt-item-intake > .qt-choice-group .qt-choice > span { padding-inline:5px; }
+  .qt-new-intake .qt-quantity-options .qt-choice-row {
+    display:grid; grid-template-columns:repeat(6,minmax(0,1fr));
+  }
+  .qt-new-intake .qt-quantity-options .qt-choice:nth-last-child(-n+2) { grid-column:span 3; }
+  .qt-new-intake .qt-quantity-options .qt-choice > span { padding-inline:3px; }
+  .qt-new-intake .qt-quantity-options input[value=""]:checked + span {
+    color:#465e57; background:#edf3f1; border-color:#afc5be;
+  }
+  .qt-new-intake .qt-save-bar { bottom:-10px; margin:8px -11px -10px; padding:6px 11px 8px; }
+  .qt-new-intake .qt-save-bar .ws-actions { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:6px; }
+  .qt-new-intake .qt-save-bar button { min-height:44px; font-size:.875rem; }
 }

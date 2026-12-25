@@ -436,7 +436,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
 
  function itemFields(parent,item,remove,photos){
   const card=e('section',undefined,'qt-item'),main=e('div',undefined,'qt-quick-stack');
-  const intake=e('div',undefined,'qt-item-intake'),quantity=e('div');
+  const intake=e('div',undefined,'qt-item-intake'),quantity=e('div',undefined,'qt-quantity-options');
   const special=e('div',undefined,'qt-quick-stack'),painting=e('div'),measurements=e('div');
   const extra=disclosure('품목명·치수·비고',Boolean(item.name||item.note||
    item.detail.dimension_basis||Object.keys(item.detail).some(key=>/^(outer|inner|entry)_/.test(key)&&item.detail[key])));
@@ -681,6 +681,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
   const paper=!representative(),d=dialog(existing?'견적 체크리스트 수정':paper?'종이 체크리스트 대리 기록':'새 견적 체크');
   d.classList.add('qt-dialog','qt-form');
   d.classList.toggle('qt-intake-form',!paper);
+  d.classList.toggle('qt-new-intake',!paper&&!existing);
   const showReceipt=receiptHeading(d,initialReceipt);
   const message=status('거래처 목록을 불러오는 중…');
   d.append(message);
@@ -726,6 +727,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
      if(!direct.hidden)manualName.focus();
     }
    });
+  company.classList.add('qt-intake-company');
   common.append(direct);
   const receipt=paper?common:disclosure('접수 일시 수정');
   const received=textField(receipt,'견적 접수 일시 (한국 시간)',draft,'received',{type:'datetime-local'});
