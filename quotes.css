@@ -164,6 +164,7 @@
 .qt-source-file .qt-status:not(:empty) { flex-basis:100%; }
 .qt-more { margin:6px 0; padding:4px 8px; border:1px solid #d7e4e1; border-radius:8px; }
 .qt-more > summary { display:list-item; cursor:pointer; padding:8px 2px; font-size:.94rem; font-weight:650; }
+.qt-auto-summary { display:block; margin-top:4px; color:#496361; font-size:.88rem; font-weight:400; overflow-wrap:anywhere; }
 .qt-model-options { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,155px),1fr)); gap:6px; padding-bottom:6px; }
 .qt-model-options button { min-height:44px; text-align:left; white-space:normal; }
 .qt-model-options button small { display:block; color:#496361; font-weight:400; }
