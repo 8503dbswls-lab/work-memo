@@ -187,7 +187,7 @@ window.createProductionRequests=function createProductionRequests(ui){
   const back=()=>quoteDocument(id,locationId);
   const params=target(id,locationId);
   const retry=btn('초안 다시 불러오기',()=>open(id,locationId,confirmedProjectNo));retry.hidden=true;
-  const backButton=btn('견적요청서로 돌아가기',back),closeButton=btn('닫기',()=>d.close());
+  const backButton=btn('수주요청서로 돌아가기',back),closeButton=btn('닫기',()=>d.close());
   d.append(root,message,append(e('div',undefined,'ws-actions'),retry,backButton,closeButton));
   if(confirmedProjectNo)root.append(e('p','발주 확정 완료 · '+confirmedProjectNo,'qt-order-badge qt-order-confirmed qt-confirm-receipt'));
   let order,doc,edits,issued=null,saving=false;

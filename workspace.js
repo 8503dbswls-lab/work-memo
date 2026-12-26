@@ -844,7 +844,7 @@ function navigate(next){
 }
 function addQuoteTab(){
  if(!quoteAccess()||nav.querySelector('[data-page="quotes"]'))return;
- const button=btn(representative()?'견적 체크':'견적요청서',()=>navigate('quotes'));
+ const button=btn(representative()?'견적 체크':'수주요청서',()=>navigate('quotes'));
  button.dataset.page='quotes';
  nav.append(button);
  quoteWorkflow?.navigation(button);

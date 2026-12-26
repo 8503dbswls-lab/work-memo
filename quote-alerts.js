@@ -109,7 +109,7 @@ window.createQuoteAlerts=function createQuoteAlerts({panel,e,append,btn,dialog,s
    showTask(task,outgoing?'sent':row.task_state);
    tasks.set(row.id,task);
    const actions=e('div',undefined,'qt-alert-actions');
-   const view=btn('견적 보기',async()=>{
+   const view=btn('수주요청서 보기',async()=>{
     view.disabled=true;
     try{
      if(await openQuote(row)&&!seen)await markRead(row.id);

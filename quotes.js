@@ -771,7 +771,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
    if(existing){discardStaged();return quoteDocument(existing.id,activeLocation);}
    d.close();
   });
-  const save=btn('저장하고 견적요청서 보기',async()=>{
+  const save=btn('저장하고 수주요청서 보기',async()=>{
    if(save.disabled)return;
    const invalidSpec=d.querySelector('.qt-occupant-entry:invalid,.qt-air-dimension-entry:invalid');
    if(invalidSpec){
@@ -798,7 +798,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
       photo.uploaded=true;
      }
     }catch{message.textContent='도면 참고 사진을 저장하지 못했어요. 사진과 연결 상태를 확인한 뒤 다시 저장해 주세요.';return;}
-    message.textContent='견적요청서를 저장하는 중…';
+    message.textContent='수주요청서를 저장하는 중…';
     quoteSaveAttempted=true;
     const result=await canCall(rpc+'workmemo_save_quote',{
      p_id:draft.id,p_rev:draft.rev,p_company_id:draft.company_id||null,
@@ -943,7 +943,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
   const d=dialog(decisionLabels[action]);d.classList.add('qt-dialog');
   const heading=d.firstElementChild,content=e('div',undefined,'qt-decision');
   const goBack=()=>locationId?quoteDocument(id,locationId):d.close();
-  const closeLabel=locationId?'견적요청서로 돌아가기':'목록으로 돌아가기';
+  const closeLabel=locationId?'수주요청서로 돌아가기':'목록으로 돌아가기';
   let saving=false;
   d.addEventListener('cancel',event=>{if(saving)event.preventDefault();});
   d.append(content);
@@ -953,7 +953,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
     [quote]=await readQuote(id);
     if(!quote)throw Error('Quote not found');
    }catch{
-    content.replaceChildren(status('견적요청서를 불러오지 못했습니다.'),btn(closeLabel,goBack));
+    content.replaceChildren(status('수주요청서를 불러오지 못했습니다.'),btn(closeLabel,goBack));
     return;
    }
   }
@@ -1009,7 +1009,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
      e('p','프로젝트번호 '+numbers.get(place.id)),btn('생산요청서 초안 보기',()=>draftDocument(id,place.id))));
    }
    const actions=append(e('div',undefined,'qt-actions ws-actions'),btn(closeLabel,goBack));
-   if(!locationId)actions.prepend(btn('견적요청서 보기',()=>quoteDocument(id,selection[0].place.id)));
+   if(!locationId)actions.prepend(btn('수주요청서 보기',()=>quoteDocument(id,selection[0].place.id)));
    content.append(actions);
    d.scrollTop=0;
    heading.focus({preventScroll:true});
@@ -1035,7 +1035,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
    }
    if(note)content.append(append(e('div',undefined,'qt-decision-note'),e('strong',multiple?'공통 메모':'메모'),e('p',note,'qt-preline')));
    const previous=btn('이전',enter);
-   const refresh=btn('최신 견적요청서 보기',()=>quoteDocument(id,place.id));
+   const refresh=btn('최신 수주요청서 보기',()=>quoteDocument(id,place.id));
    refresh.hidden=true;
    let stale=false;
    const finalLabel=multiple?selection.length+'곳 발주 확정':confirm?'확인하고 발주 확정':action==='reopen'?'검토 중으로 되돌리기':decisionLabels[action]+' 반영';
@@ -1201,7 +1201,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
    }
    picker.value='';message.textContent=[...problems].join(' ');showFiles();
   };
-  const cancel=btn('견적요청서로 돌아가기',()=>{discard();void back();});
+  const cancel=btn('수주요청서로 돌아가기',()=>{discard();void back();});
   d.addEventListener('cancel',event=>{if(saving)event.preventDefault();});
   d.addEventListener('close',discard,{once:true});
   const save=btn('검토도면 요청 저장',async()=>{
@@ -1231,8 +1231,8 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
     }
     if(['conflict','target_changed','locked'].includes(result.result)){
      stale=true;discard();
-     message.textContent=result.result==='locked'?'이미 확정 또는 폐기된 납품 장소예요. 견적요청서에서 확인해 주세요.':
-      '견적이나 도면 요청이 바뀌었어요. 견적요청서에서 최신 내용을 확인해 주세요.';
+     message.textContent=result.result==='locked'?'이미 확정 또는 폐기된 납품 장소예요. 수주요청서에서 확인해 주세요.':
+      '견적이나 도면 요청이 바뀌었어요. 수주요청서에서 최신 내용을 확인해 주세요.';
     }else{
      if(result.result==='missing_files')for(const source of files.values())source.uploaded=false;
      message.textContent='작업 지시와 첨부 파일을 확인한 뒤 다시 저장해 주세요.';
@@ -1480,8 +1480,8 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
 
  async function quoteDocument(id,locationId=null,scrollTop=0,alert=null){
   if(!allowed())return;
-  const d=dialog('견적요청서');d.classList.add('qt-dialog','qt-document');
-  const wrapper=e('div',undefined,'qt-document-sheet'),message=status('견적요청서를 불러오는 중…');
+  const d=dialog('수주요청서');d.classList.add('qt-dialog','qt-document');
+  const wrapper=e('div',undefined,'qt-document-sheet'),message=status('수주요청서를 불러오는 중…');
   d.append(wrapper,message);
   try{
    const [quotes,requests,events,drawingRows,drawingRequestRows]=await Promise.all([
@@ -1584,7 +1584,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
    }
    return true;
   }catch{
-   message.textContent='견적요청서를 불러오지 못했습니다.';
+   message.textContent='수주요청서를 불러오지 못했습니다.';
    d.append(btn('닫기',()=>d.close()));
    return false;
   }
@@ -1619,7 +1619,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
   if(!pageRoot?.isConnected)return;
   pageRoot.replaceChildren();
   if(!list.length){
-   const message=listFilter==='all'?'저장된 견적요청서가 없습니다.':'이 상태의 납품 장소가 없습니다.';
+   const message=listFilter==='all'?'저장된 수주요청서가 없습니다.':'이 상태의 납품 장소가 없습니다.';
    pageRoot.append(e('p',message,'ws-empty'));return;
   }
   for(const quote of list){
@@ -1656,7 +1656,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
     if(drawingCounts[state]>0)drawingStatesBox.append(drawingBadge(state,' '+drawingCounts[state]+'건'));
    }
    if(drawingStatesBox.childElementCount)info.append(drawingStatesBox);
-   const controls=append(e('div',undefined,'qt-list-actions'),btn('견적요청서 보기',()=>quoteDocument(quote.id)));
+   const controls=append(e('div',undefined,'qt-list-actions'),btn('수주요청서 보기',()=>quoteDocument(quote.id)));
    info.append(alerts.badge(quote.id));
    if(representative()){
     const eligible=(listFilter==='all'?orderStatuses:[[listFilter]]).flatMap(([state])=>counts[state]>0?availableDecisions[state]:[]);
@@ -1781,7 +1781,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
    const actions=representative()?[btn('새 견적 체크',()=>quoteForm(),'primary')]:
     [btn('종이 체크리스트 대리 기록',()=>quoteForm(),'primary'),btn('자주 거래하는 업체',companyManager)];
    actions.unshift(alerts.headerButton());
-   section(representative()?'견적 체크':'견적요청서',actions);
+   section(representative()?'견적 체크':'수주요청서',actions);
    pageRoot=e('div',undefined,'qt-list');
    const toolbar=append(e('div',undefined,'qt-list-toolbar'),orderFilters(),paperChecklistTools());
    panel.append(toolbar,pageRoot);
