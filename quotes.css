@@ -203,6 +203,7 @@
 .qt-facts dd { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; }
 .qt-preline { white-space:pre-wrap; overflow-wrap:anywhere; }
 .qt-document-table td { vertical-align:top; }
+.qt-document-item-number { display:block; margin-bottom:2px; color:#496361; }
 .qt-order-states { display:flex; flex-wrap:wrap; gap:5px; }
 .qt-order-badge { width:max-content; flex-shrink:0; padding:2px 6px; border-radius:5px; font-size:.85rem; font-weight:700; }
 .qt-order-pending { background:#eef3f2; color:#39524b; }
@@ -261,7 +262,6 @@
   .qt-new-intake .qt-due { align-items:center; gap:5px; margin:5px 0 7px; }
   .qt-new-intake .qt-due > .ws-check { min-height:42px; margin:0; }
   .qt-new-intake .qt-clear,.qt-new-intake .qt-calendar summary { min-height:42px; padding:8px; font-size:.85rem; }
-  .qt-new-intake .qt-items > .qt-item:only-child > .qt-heading { display:none; }
   .qt-new-intake .qt-item .qt-quick-stack,.qt-new-intake .qt-item-intake { gap:6px; }
   .qt-new-intake .qt-item-intake > .qt-choice-group .qt-choice > span { padding-inline:5px; }
   .qt-new-intake .qt-quantity-options .qt-choice-row {

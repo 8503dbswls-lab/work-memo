@@ -78,6 +78,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
  const withoutAirModelCode=name=>String(name??'').replace(/^(에어샤워기(?: \d+인용)?)(?: ·)? CAS-\d+$/,'$1');
  const airStandard=i=>i.kind==='air_shower'&&Boolean(i.standard_model);
  const itemName=i=>(airStandard(i)?withoutAirModelCode(i.name):i.name)||label(kinds,i.kind)||'품목 미입력';
+ const itemNumber=index=>'품목 '+(index+1);
  const canCall=async(path,body)=>{await token();return request(path,body);};
  const readQuote=id=>canCall(quotePath+'?select=*,'+orderRelation+'&id=eq.'+encodeURIComponent(id));
  const dialogActive=node=>node.isConnected&&node.open;
@@ -595,8 +596,11 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
   updateSummary();
  }
 
- function itemFields(parent,item,remove,photos,loadModels){
+ function itemFields(parent,item,index,remove,photos,loadModels){
   const card=e('section',undefined,'qt-item'),fields=e('div');
+  const heading=e('h4',itemNumber(index));
+  heading.id='quote-item-'+item.id;
+  card.setAttribute('aria-labelledby',heading.id);
   const draw=()=>itemInputs(fields,item,photos,draw);
   const picker=standardModelPicker(loadModels,model=>{
    const detail=item.kind===model.kind?item.detail:{};
@@ -606,7 +610,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
     detail:{...detail,...model.detail},spec:model.spec});
    draw();
   });
-  card.append(append(e('div',undefined,'qt-heading'),e('h4','납품 품목'),btn('품목 제거',remove,'qt-plain')),
+  card.append(append(e('div',undefined,'qt-heading'),heading,btn('품목 제거',remove,'qt-plain')),
    picker,fields);
   draw();
   parent.append(card);
@@ -664,7 +668,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
   const items=e('div',undefined,'qt-items');
   function drawItems(){
    items.replaceChildren();
-   for(const item of place.items)itemFields(items,item,()=>{
+   for(const [itemIndex,item] of place.items.entries())itemFields(items,item,itemIndex,()=>{
     if(place.items.length>1){place.items=place.items.filter(x=>x!==item);drawItems();}
    },photoEditor(quoteId,place.id,item,stagedPhotos),loadModels);
    if(place.items.length===1){
@@ -986,8 +990,9 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
    ['현장 담당',[p.contact_name,p.contact_phone].filter(Boolean).join(' · ')],
    ['장소 비고',p.note]
   ])if(v)terms.append(e('dt',k),e('dd',v));
-  card.append(terms,table(['품목','사양·비고','재질·도장','설치 방식','별도 전원','수량'],p.items.map(i=>[
-   itemName(i),e('span',specifications(i)||'미확인','qt-preline'),materialText(i),
+  card.append(terms,table(['품목','사양·비고','재질·도장','설치 방식','별도 전원','수량'],p.items.map((i,itemIndex)=>[
+   append(e('div'),e('strong',itemNumber(itemIndex),'qt-document-item-number'),e('span',itemName(i))),
+   e('span',specifications(i)||'미확인','qt-preline'),materialText(i),
    installText(i.override?.install||p.install)||'미확인',electricalText(i.override||{})||'장소 조건',
    i.qty??'미확인'
   ]),'qt-document-table'));
@@ -1000,7 +1005,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
  function referenceSection(p){
   const references=p.items.flatMap((item,itemIndex)=>{
    const photos=photoList(item);
-   return photos?[append(e('div',undefined,'qt-photo-document-item'),e('strong','품목 '+(itemIndex+1)+' · '+itemName(item)),photos)]:[];
+   return photos?[append(e('div',undefined,'qt-photo-document-item'),e('strong',itemNumber(itemIndex)+' · '+itemName(item)),photos)]:[];
   });
   return references.length?append(e('section',undefined,'qt-photo-section'),e('h4','도면 참고 사진'),...references):null;
  }
@@ -1541,7 +1546,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
   for(const [index,item] of place.items.entries()){
    const key=drawingItemKey(place.id,item.id),versions=drawings.get(key)||[],latest=versions[0];
    const itemRequests=requests?.get(key)||[],currentRequest=itemRequests[0];
-   const card=append(e('section',undefined,'qt-drawing-item'),e('h5','품목 '+(index+1)+' · '+itemName(item)));
+   const card=append(e('section',undefined,'qt-drawing-item'),e('h5',itemNumber(index)+' · '+itemName(item)));
    card.dataset.drawingItem=item.id;
    if(currentRequest){
     card.append(drawingRequestRecord(currentRequest,state==='discarded'));
