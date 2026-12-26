@@ -74,7 +74,9 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
  const addressText=p=>isOverseas(p)?'':[p.province,p.city].filter(Boolean).join(' ');
  const placeDescription=p=>clean(p.site_name)||addressText(p)||(isOverseas(p)?'해외·수출':'');
  const placeName=(p,i)=>placeDescription(p)||('납품 장소 '+(i+1));
- const itemName=i=>i.name||label(kinds,i.kind)||'품목 미입력';
+ const withoutAirModelCode=name=>String(name??'').replace(/^(에어샤워기(?: \d+인용)?)(?: ·)? CAS-\d+$/,'$1');
+ const airStandard=i=>i.kind==='air_shower'&&Boolean(i.standard_model);
+ const itemName=i=>(airStandard(i)?withoutAirModelCode(i.name):i.name)||label(kinds,i.kind)||'품목 미입력';
  const canCall=async(path,body)=>{await token();return request(path,body);};
  const readQuote=id=>canCall(quotePath+'?select=*,'+orderRelation+'&id=eq.'+encodeURIComponent(id));
  const dialogActive=node=>node.isConnected&&node.open;
@@ -439,6 +441,11 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
   return box;
  }
 
+ function outerSizeText(detail){
+  const size=outerKeys.map(key=>detail[key]);
+  return size.every(Boolean)?size.join(' × ')+' mm':'';
+ }
+
  function standardModelPicker(loadModels,apply){
   const picker=disclosure('표준 모델 선택'),list=e('div',undefined,'qt-model-options');
   let loaded=false,loading=false;
@@ -451,13 +458,12 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
     if(!picker.isConnected)return;
     loaded=true;
     const buttons=models.map(model=>{
-     const button=btn(model.name,()=>{
+     const button=btn(model.kind==='air_shower'?withoutAirModelCode(model.name):model.name,()=>{
       apply(model);
       picker.open=false;
       picker.firstElementChild.focus();
      });
-     const size=outerKeys.map(key=>model.detail[key]);
-     const spec=[label(doorOperation,model.detail.door_operation),size.every(Boolean)?size.join(' × ')+' mm':''].filter(Boolean).join(' · ');
+     const spec=[model.kind==='air_shower'?'':label(doorOperation,model.detail.door_operation),outerSizeText(model.detail)].filter(Boolean).join(' · ');
      if(spec)button.append(e('small',spec));
      return button;
     });
@@ -476,38 +482,27 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
   const intake=e('div',undefined,'qt-item-intake'),quantity=e('div',undefined,'qt-quantity-options');
   const special=e('div',undefined,'qt-quick-stack'),painting=e('div'),measurements=e('div');
   const standardSpec=e('div');
-  const dimensionFields=new Map();
-  const extra=disclosure('품목명·치수·비고',Boolean(item.name||item.note||item.spec||
+  const extra=disclosure('품목명·치수·비고',!airStandard(item)&&Boolean(item.name||item.note||item.spec||
    item.detail.dimension_basis||Object.keys(item.detail).some(key=>/^(outer|inner|entry)_/.test(key)&&item.detail[key])));
-  const name=textField(extra,'품목명·모델',item,'name',{placeholder:'기타 품목은 이름 입력'});
+  const name=textField(extra,airStandard(item)?'품목명':'품목명·모델',item,'name',{placeholder:'기타 품목은 이름 입력'});
+  name.addEventListener('input',modelHint);
   if(item.spec)textField(standardSpec,'표준 사양',item,'spec',{type:'textarea',maxlength:1000});
   extra.append(measurements,standardSpec);
   textField(extra,'사양·비고',item,'note',{type:'textarea',placeholder:'선택지에 없는 사양이나 추가 요청사항',maxlength:3000});
   function productSpecific(){
    special.replaceChildren();
    measurements.replaceChildren();
-   dimensionFields.clear();
    const detail=item.detail;
    const airShower=item.kind==='air_shower',filterOptions=hasFilterOptions(item.kind);
    if(item.kind==='other')extra.open=true;
    if(airShower||item.kind==='pass_box'){
-    if(airShower)occupantField(special,detail);
-    quickChoice(special,'도어 작동',detail,'door_operation',doorOperation,{change:value=>{
+    const more=airStandard(item)?measurements:special;
+    if(airShower)occupantField(more,detail);
+    quickChoice(special,'도어 작동',detail,'door_operation',doorOperation,{empty:airStandard(item)?null:'미확인',change:value=>{
      detail.door_style=doorStyleByOperation.get(value)||'';
-     const model=item.standard_model;
-     if(airShower&&model?.door&&value!==model.door){
-      for(const key of outerKeys){
-       const original=model.outer?.[key];
-       if(!original||clean(detail[key])!==original)continue;
-       delete detail[key];
-       dimensionFields.get(key).value='';
-      }
-      extra.open=true;
-      modelHint('문 종류를 바꿨어요. 외측 치수를 확인해 주세요.');
-     }
     }});
     if(airShower){
-     quickChoice(special,'도어 방향 (기존 양식 번호)',detail,'door_direction',doorDirection);
+     quickChoice(more,'도어 방향 (기존 양식 번호)',detail,'door_direction',doorDirection);
      quickChoice(measurements,'우선 설계 기준',detail,'dimension_basis',dimensionBases,{empty:'미정'});
     }
    }else if(filterOptions){
@@ -534,7 +529,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
     if(key==='entry')dims.classList.add('qt-opening-grid');
     for(const [axis,axisName] of axes){
      const dimension=textField(dims,axisName,detail,key+'_'+axis,{type:'number'});
-     dimensionFields.set(key+'_'+axis,dimension);
+     if(key==='outer')dimension.addEventListener('input',modelHint);
      dimension.setAttribute('aria-label',title+' '+axisName);
      if(airShower){dimension.step='any';dimension.classList.add('qt-air-dimension-entry');}
     }
@@ -552,7 +547,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
     item.spec='';
     item.name=name.value='';
     standardSpec.replaceChildren();
-    modelHint('');
+    modelHint();
    }
    productSpecific();
   }});
@@ -572,22 +567,24 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
  function itemFields(parent,item,remove,photos,loadModels){
   const card=e('section',undefined,'qt-item'),fields=e('div');
   const modelStatus=status();
-  function modelHint(message){modelStatus.textContent=message;modelStatus.hidden=!message;}
-  if(item.standard_model?.door&&item.detail.door_operation!==item.standard_model.door)
-   modelHint('문 종류를 변경한 품목이에요. 외측 치수를 확인해 주세요.');
-  else modelHint(item.standard_model?'표준 모델 · '+item.standard_model.code:'');
+  function modelHint(){
+   const size=outerSizeText(item.detail);
+   modelStatus.textContent=item.standard_model?[itemName(item),size?'외형 '+size:''].filter(Boolean).join(' · '):'';
+   modelStatus.hidden=!item.standard_model;
+  }
   const draw=()=>itemInputs(fields,item,photos,modelHint);
   const picker=standardModelPicker(loadModels,model=>{
    const detail=item.kind===model.kind?item.detail:{};
-   const outer=Object.fromEntries(outerKeys.filter(key=>model.detail[key]).map(key=>[key,clean(model.detail[key])]));
-   Object.assign(item,{kind:model.kind,name:model.name,standard_model:{code:model.code,door:model.detail.door_operation||'',outer},
+   const name=model.kind==='air_shower'?withoutAirModelCode(model.name):model.name;
+   Object.assign(item,{kind:model.kind,name,standard_model:{code:model.code},
     detail:{...detail,...model.detail},spec:model.spec});
    draw();
-   modelHint(model.name+' 사양을 입력했어요.');
+   modelHint();
   });
   card.append(append(e('div',undefined,'qt-heading'),e('h4','납품 품목'),btn('품목 제거',remove,'qt-plain')),
    picker,modelStatus,fields);
   draw();
+  modelHint();
   parent.append(card);
  }
 
@@ -797,6 +794,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
    for(const item of place.items){
     item.detail=item.detail||{};
     item.override=item.override||{};
+    if(airStandard(item))item.name=withoutAirModelCode(item.name);
     if(!item.override.install&&place.install)item.override.install=place.install;
    }
    delete place.install;
@@ -1730,7 +1728,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
     const placeCount=quote.location_count-preview.places.length;
     const itemCount=preview.item_count-preview.items.length;
     for(const [title,values,remaining,unit] of [
-     ['납품처',preview.places,placeCount,'곳'],['품목',preview.items,itemCount,'종']
+     ['납품처',preview.places,placeCount,'곳'],['품목',preview.items.map(withoutAirModelCode),itemCount,'종']
     ])if(values.length)summary.append(e('dt',title),e('dd',values.join(' · ')+(remaining>0?' 외 '+remaining+unit:'')));
     info.append(summary);
    }
