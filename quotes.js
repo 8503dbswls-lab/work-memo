@@ -49,8 +49,8 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
  const orderStatuses=[['confirmed','발주 확정'],['held','보류'],['discarded','폐기'],['pending','검토 중']];
  const drawingDirections=[['match','원본 도면대로 그리기'],['adapt','피엔디 방식으로 바꿔 그리기']];
  const drawingStates={requested:'검토도면 요청',review_pending:'대표님 확인 대기',changes_requested:'보완 지시',
-  send_requested:'사무실 전송 대기',sent:'견적도면 전송완료'};
- const drawingActions={uploaded:'견적도면 등록',changes_requested:'보완지시',send_requested:'메일 전송지시',sent:'견적도면 전송완료'};
+  send_requested:'사무실 전송 대기',sent:'수주도면 전송완료'};
+ const drawingActions={uploaded:'수주도면 등록',changes_requested:'보완지시',send_requested:'메일 전송지시',sent:'수주도면 전송완료'};
  const officeMailRequest='고객사 메일 전송 요청';
  const decisionLabels={confirm:'발주 확정',hold:'보류',discard:'폐기',reopen:'검토로 되돌리기'};
  const availableDecisions={pending:['confirm','hold','discard'],held:['confirm','reopen','discard'],discarded:['reopen'],confirmed:[]};
@@ -219,7 +219,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
   return parts.year+'-'+parts.month+'-'+parts.day+'T'+parts.hour+':'+parts.minute;
  }
  function receiptHeading(d,initial){
-  const time=e('time'),stamp=append(e('div',undefined,'qt-receipt-stamp'),e('small','견적 접수 일시'),time);
+  const time=e('time'),stamp=append(e('div',undefined,'qt-receipt-stamp'),e('small','수주 접수 일시'),time);
   d.prepend(append(e('header',undefined,'qt-receipt-heading'),d.firstElementChild,stamp));
   function show(value){
    time.textContent=value?value.replace('T',' '):'미입력';
@@ -629,7 +629,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
 
  function draftError(draft){
   if(!draft.company_id&&!clean(draft.company_name))return {message:'업체를 선택하거나 직접 입력해 주세요.'};
-  if(!draft.received||Number.isNaN(Date.parse(draft.received+':00+09:00')))return {message:'견적 접수 날짜와 시간을 확인해 주세요.'};
+  if(!draft.received||Number.isNaN(Date.parse(draft.received+':00+09:00')))return {message:'수주 접수 날짜와 시간을 확인해 주세요.'};
   if(draft.paper&&!clean(draft.proxy_name))return {message:'대리자명을 입력해 주세요.'};
   for(const [pi,p] of draft.locations.entries()){
    if(draft.frozen.has(p.id))continue;
@@ -678,7 +678,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
   if(!allowed()||(existing&&!representative()))return;
   const receiptTime=existing?.received_at??new Date().toISOString();
   const initialReceipt=localDateTime(receiptTime);
-  const paper=!representative(),d=dialog(existing?'견적 체크리스트 수정':paper?'종이 체크리스트 대리 기록':'새 견적 체크');
+  const paper=!representative(),d=dialog(existing?'수주 체크리스트 수정':paper?'종이 체크리스트 대리 기록':'새 수주 체크');
   d.classList.add('qt-dialog','qt-form');
   d.classList.toggle('qt-intake-form',!paper);
   d.classList.toggle('qt-new-intake',!paper&&!existing);
@@ -730,7 +730,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
   company.classList.add('qt-intake-company');
   common.append(direct);
   const receipt=paper?common:disclosure('접수 일시 수정');
-  const received=textField(receipt,'견적 접수 일시 (한국 시간)',draft,'received',{type:'datetime-local'});
+  const received=textField(receipt,'수주 접수 일시 (한국 시간)',draft,'received',{type:'datetime-local'});
   received.addEventListener('input',()=>showReceipt(received.value));
   if(headerLocked)company.disabled=manualName.disabled=received.disabled=true;
   if(paper)textField(common,'대리자명',draft,'proxy_name',{maxlength:70,placeholder:'종이 체크리스트를 입력한 직원 이름'});
@@ -1054,7 +1054,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
       await readList();
      }else if(['conflict','invalid_transition','not_found'].includes(result.result)){
       stale=true;refresh.hidden=false;
-      message.textContent='견적 내용이나 발주 상태가 바뀌었어요. 최신 내용을 다시 확인해 주세요.';
+      message.textContent='수주 내용이나 발주 상태가 바뀌었어요. 최신 내용을 다시 확인해 주세요.';
      }else{
       message.textContent=result.result==='sequence_unavailable'?'프로젝트 번호를 부여할 수 없습니다. 관리자에게 알려 주세요.':'저장할 내용을 확인해 주세요.';
      }
@@ -1072,7 +1072,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
  function locationOrderActions(card,quote,place,index,order){
   const state=order?.status||'pending',actions=e('div',undefined,'qt-actions ws-actions');
   if(state==='confirmed'){
-   card.append(e('small','견적번호 '+quote.quote_number+' · 프로젝트번호 '+order.project_no,'qt-doc-ref'));
+   card.append(e('small','수주번호 '+quote.quote_number+' · 프로젝트번호 '+order.project_no,'qt-doc-ref'));
    actions.append(btn(productionButtonText(order),()=>draftDocument(quote.id,place.id),'primary'));
   }else if(representative()){
    for(const action of availableDecisions[state])actions.append(btn(decisionLabels[action],
@@ -1158,7 +1158,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
  function drawingRequestRecord(row,inactive=false){
   const record=append(e('section',undefined,'qt-drawing-request-record'),
    append(e('div',undefined,'qt-drawing-request-meta'),e('strong',label(drawingDirections,row.direction)),
-    row.fulfilled_drawing_id?taskBadge(representative()?'sent':'done','견적도면 등록됨'):
+    row.fulfilled_drawing_id?taskBadge(representative()?'sent':'done','수주도면 등록됨'):
      inactive?taskBadge('closed','이전 요청'):drawingBadge('requested')),
    e('small',row.requested_by_name+' · '+changedAtText(row.requested_at)));
   if(row.note)record.append(e('p',row.note,'qt-preline'));
@@ -1232,7 +1232,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
     if(['conflict','target_changed','locked'].includes(result.result)){
      stale=true;discard();
      message.textContent=result.result==='locked'?'이미 확정 또는 폐기된 납품 장소예요. 수주요청서에서 확인해 주세요.':
-      '견적이나 도면 요청이 바뀌었어요. 수주요청서에서 최신 내용을 확인해 주세요.';
+      '수주이나 도면 요청이 바뀌었어요. 수주요청서에서 최신 내용을 확인해 주세요.';
     }else{
      if(result.result==='missing_files')for(const source of files.values())source.uploaded=false;
      message.textContent='작업 지시와 첨부 파일을 확인한 뒤 다시 저장해 주세요.';
@@ -1257,7 +1257,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
    const tab=window.open('about:blank','_blank');
    message.textContent='PDF를 불러오는 중…';
    try{
-    if(tab){tab.opener=null;tab.document.title=drawing.pdf_name;tab.document.body.textContent='견적도면 PDF를 불러오는 중…';}
+    if(tab){tab.opener=null;tab.document.title=drawing.pdf_name;tab.document.body.textContent='수주도면 PDF를 불러오는 중…';}
     const file=await load(drawing.pdf_path),url=URL.createObjectURL(file.slice(0,file.size,'application/pdf'));
     setTimeout(()=>URL.revokeObjectURL(url),300000);
     message.textContent='';
@@ -1286,7 +1286,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
  }
 
  function drawingUpload(quote,place,item,latest,drawingRequest,reload){
-  const form=disclosure(latest?'수정본 등록':'견적도면 등록');
+  const form=disclosure(latest?'수정본 등록':'수주도면 등록');
   const fields=e('div',undefined,'qt-drawing-inputs');
   const pdf=input(fields,'확인용 PDF','','file'),dwg=input(fields,'원본 DWG','','file');
   pdf.accept='.pdf,application/pdf';dwg.accept='.dwg';
@@ -1295,7 +1295,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
   let attempt=null,stale=false;
   function filename(file,extension){
    const stem=clean(file.name.slice(0,-4).replace(/[\x00-\x1f\x7f]/g,''));
-   return (Array.from(stem).slice(0,176).join('')||'견적도면')+'.'+extension;
+   return (Array.from(stem).slice(0,176).join('')||'수주도면')+'.'+extension;
   }
   function clearAttempt(){
    if(attempt&&!attempt.registrationUncertain)void discardUnusedAttachments(drawingBucket,[...attempt.started]);
@@ -1331,7 +1331,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
      await uploadAttachment(drawingBucket,path,file.slice(0,file.size,type));
      attempt.uploaded.add(path);
     }
-    message.textContent='견적도면을 등록하는 중…';
+    message.textContent='수주도면을 등록하는 중…';
     registering=attempt.registrationUncertain=true;
     const result=await canCall(rpc+'workmemo_register_quote_drawing_for_request',{
      p_id:attempt.id,p_quote_id:quote.id,p_location_id:place.id,p_item_id:item.id,p_previous_id:latest?.id??null,
@@ -1418,7 +1418,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
  }
 
  function placeDrawings(quote,place,drawings,{requests,state,reload,startRequest}){
-  const section=append(e('section',undefined,'qt-place-drawings'),e('h4','품목별 검토·견적도면'));
+  const section=append(e('section',undefined,'qt-place-drawings'),e('h4','품목별 검토·수주도면'));
   for(const [index,item] of place.items.entries()){
    const key=drawingItemKey(place.id,item.id),versions=drawings.get(key)||[],latest=versions[0];
    const itemRequests=requests?.get(key)||[],currentRequest=itemRequests[0];
@@ -1440,7 +1440,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
     const decision=drawingDecision(latest,reload);
     if(decision)card.append(decision);
     card.append(drawingHistory(versions));
-   }else card.append(e('p','견적도면 미등록'));
+   }else card.append(e('p','수주도면 미등록'));
    if(office()&&requests)card.append(drawingUpload(quote,place,item,latest,currentRequest,reload));
    section.append(card);
   }
@@ -1448,7 +1448,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
  }
 
  function requestForm(parent,quote,reload){
-  const box=e('section',undefined,'qt-request-form'),draft={target:'',field:'',details:''},where=[pair('','견적 공통')];
+  const box=e('section',undefined,'qt-request-form'),draft={target:'',field:'',details:''},where=[pair('','수주 공통')];
   quote.payload.locations.forEach((p,pi)=>{
    const title=placeName(p,pi);
    where.push(pair(p.id,(pi+1)+'번 장소 · '+title));
@@ -1495,7 +1495,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
    if(!quote)throw Error('Quote not found');
    if(!dialogActive(d))return;
    receiptHeading(d,localDateTime(quote.received_at));
-   const meta=append(e('div',undefined,'qt-doc-meta'),e('small','견적번호 '+quote.quote_number),
+   const meta=append(e('div',undefined,'qt-doc-meta'),e('small','수주번호 '+quote.quote_number),
     e('h2',quote.company_name),
     e('p',(quote.entry_source==='paper'?'종이 대리 입력 · '+quote.proxy_name+' · ':'저장 · ')+changedAtText(quote.recorded_at)));
    if(quote.updated_at!==quote.recorded_at)
@@ -1520,7 +1520,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
    const activeItems=new Set(quote.payload.locations.flatMap(place=>place.items.map(item=>drawingItemKey(place.id,item.id))));
    const previousItems=[...drawings].filter(([key])=>!activeItems.has(key));
    if(previousItems.length){
-    const previous=disclosure('이전 품목 견적도면');
+    const previous=disclosure('이전 품목 수주도면');
     for(const [,versions] of previousItems){
      previous.append(append(e('section',undefined,'qt-drawing-item'),e('h5',versions[0].item_label),drawingHistory(versions,true)));
     }
@@ -1538,11 +1538,12 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
    revisions.append(e('h3','보완 요청'));
    if(!requests.length)revisions.append(e('p','등록된 보완 요청이 없습니다.'));
    for(const r of requests){
+    const target=r.target_label==='견적 공통'?'수주 공통':r.target_label;
     const card=append(e('article',undefined,'qt-request'),
      append(e('div',undefined,'qt-heading'),e('strong',r.field_name),
       r.resolved_at?taskBadge('done','처리 완료'):
        representative()?taskBadge('pending','회신 필요'):taskBadge('neutral','대표님 회신 대기')),
-     e('small',r.target_label+' · '+r.requester_name+' · '+changedAtText(r.requested_at)),
+     e('small',target+' · '+r.requester_name+' · '+changedAtText(r.requested_at)),
      e('p',r.request_text,'qt-preline'));
     card.dataset.quoteRequest=r.id;
     if(r.response_text)card.append(append(e('div',undefined,'qt-quote-response'),e('strong','회신'),
@@ -1674,7 +1675,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
  async function readList(extend=false){
   const version=++pageVersion,root=pageRoot;
   if(!root?.isConnected)return;
-  if(!extend)root.replaceChildren(status('견적 목록을 불러오는 중…'));
+  if(!extend)root.replaceChildren(status('수주 목록을 불러오는 중…'));
   try{
    const offset=extend?list.length:0;
    const rows=await canCall(quoteQuery()+'&order=received_at.desc,id.desc&limit='+(pageSize+1)+'&offset='+offset);
@@ -1682,7 +1683,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
    list=extend?[...list,...rows.slice(0,pageSize)]:rows.slice(0,pageSize);
    drawList(rows.length>pageSize);
   }catch{
-   if(version===pageVersion&&root.isConnected)root.replaceChildren(status('견적 목록을 불러오지 못했습니다.'),btn('다시 연결',()=>readList()));
+   if(version===pageVersion&&root.isConnected)root.replaceChildren(status('수주 목록을 불러오지 못했습니다.'),btn('다시 연결',()=>readList()));
   }
  }
  function orderFilters(){
@@ -1764,8 +1765,8 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
   tools.setAttribute('role','group');
   tools.setAttribute('aria-label','종이 체크리스트');
   for(const [title,href] of [
-   ['PDF 열기','./forms/quote-intake-checklist.pdf'],
-   ['인쇄','./forms/quote-intake-print.html?print=1']
+   ['PDF 열기','./forms/quote-intake-checklist.pdf?v=order-intake-labels-1'],
+   ['인쇄','./forms/quote-intake-print.html?print=1&v=order-intake-labels-1']
   ]){
    const link=e('a',title);
    link.href=href;
@@ -1778,10 +1779,10 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
  return {
   show(){
    if(!allowed())return;
-   const actions=representative()?[btn('새 견적 체크',()=>quoteForm(),'primary')]:
+   const actions=representative()?[btn('새 수주 체크',()=>quoteForm(),'primary')]:
     [btn('종이 체크리스트 대리 기록',()=>quoteForm(),'primary'),btn('자주 거래하는 업체',companyManager)];
    actions.unshift(alerts.headerButton());
-   section(representative()?'견적 체크':'수주요청서',actions);
+   section(representative()?'수주 체크':'수주요청서',actions);
    pageRoot=e('div',undefined,'qt-list');
    const toolbar=append(e('div',undefined,'qt-list-toolbar'),orderFilters(),paperChecklistTools());
    panel.append(toolbar,pageRoot);

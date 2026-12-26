@@ -735,7 +735,7 @@ function companyAccountDialog(){
  if(companyRole()!=='owner')return;
  const d=dialog('회사 계정 권한'),g=e('div',undefined,'ws-grid'),members=e('div'),message=e('p');
  const email=input(g,'등록된 로그인 이메일','','email'),name=input(g,'직원 이름');
- const role=input(g,'권한','field','text',{choices:[{value:'field',label:'현장 · 제조공정 입력'},{value:'office',label:'사무실 · 전체 업무 관리'},{value:'representative',label:'대표님 · 견적 체크'}]});
+ const role=input(g,'권한','field','text',{choices:[{value:'field',label:'현장 · 제조공정 입력'},{value:'office',label:'사무실 · 전체 업무 관리'},{value:'representative',label:'대표님 · 수주 체크'}]});
  const roleLabels={field:'현장',office:'사무실',representative:'대표님'};
  name.maxLength=70;
  message.setAttribute('role','status');
@@ -844,7 +844,7 @@ function navigate(next){
 }
 function addQuoteTab(){
  if(!quoteAccess()||nav.querySelector('[data-page="quotes"]'))return;
- const button=btn(representative()?'견적 체크':'수주요청서',()=>navigate('quotes'));
+ const button=btn(representative()?'수주 체크':'수주요청서',()=>navigate('quotes'));
  button.dataset.page='quotes';
  nav.append(button);
  quoteWorkflow?.navigation(button);
@@ -884,7 +884,7 @@ function renderWorkspace(){
  delete panel.dataset.projectMode;
  if(page==='quotes'){
   if(quoteWorkflow&&quoteAccess())quoteWorkflow.show();
-  else panel.append(empty('견적 체크 화면을 불러오지 못했습니다. 새로고침해 주세요.'));
+  else panel.append(empty('수주 체크 화면을 불러오지 못했습니다. 새로고침해 주세요.'));
   return;
  }
  if(loading&&!(page==='factory'&&revision)){panel.append(empty('동기화 중…'));return}

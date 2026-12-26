@@ -52,7 +52,7 @@ window.createQuoteAlerts=function createQuoteAlerts({panel,e,append,btn,dialog,s
 
  function open(quoteId=null){
   if(!allowed())return;
-  const d=dialog('견적 알림');d.classList.add('qt-dialog','qt-alert-dialog');
+  const d=dialog('수주 알림');d.classList.add('qt-dialog','qt-alert-dialog');
   const entries=e('div',undefined,'qt-alert-feed'),message=status();
   const tasks=new Map();
   let before=null,loading=false,checkingTasks=false;
@@ -100,7 +100,7 @@ window.createQuoteAlerts=function createQuoteAlerts({panel,e,append,btn,dialog,s
    const card=e('section',undefined,'qt-alert-entry');
    const outgoing=representative()&&row.kind==='drawing_requested';
    const mailRequest=!representative()&&row.kind==='drawing_changed'&&row.title==='도면 메일 전송지시';
-   const title=mailRequest?'견적도면 승인됨':outgoing?'검토도면 요청':row.title;
+   const title=mailRequest?'수주도면 승인됨':outgoing?'검토도면 요청':row.title.replaceAll('견적','수주');
    let seen=outgoing||Boolean(row.receipts?.length);
    const state=e('span',seen?'확인함':'새 알림',seen?'qt-alert-seen':'qt-alert-new');
    state.hidden=outgoing;
@@ -133,7 +133,9 @@ window.createQuoteAlerts=function createQuoteAlerts({panel,e,append,btn,dialog,s
     append(e('div',undefined,'qt-alert-flags'),task.slot,state)),
     e('p',[row.quote?.quote_number,row.quote?.company_name].filter(Boolean).join(' · '),'qt-alert-quote'),
     e('small',[row.actor_name,changedAtText(row.recorded_at)].filter(Boolean).join(' · ')));
-   if(row.detail)card.append(e('p',row.detail,'qt-preline'));
+   const requestAlert=row.kind==='request_added'||row.kind==='request_answered';
+   const detail=requestAlert?row.detail?.replace(/^견적 공통(?= · |$)/,'수주 공통'):row.detail;
+   if(detail)card.append(e('p',detail,'qt-preline'));
    if(task.mailInstruction)card.append(task.mailInstruction);
    card.append(append(actions,view,confirm));
    return card;
@@ -150,7 +152,7 @@ window.createQuoteAlerts=function createQuoteAlerts({panel,e,append,btn,dialog,s
     if(!Array.isArray(rows))throw Error('Alert feed unavailable');
     const page=rows.slice(0,pageSize);
     if(reset){entries.replaceChildren();tasks.clear();d.scrollTop=0;}
-    if(!page.length&&reset)entries.append(e('p','아직 도착한 견적 알림이 없어요.'));
+    if(!page.length&&reset)entries.append(e('p','아직 도착한 수주 알림이 없어요.'));
     entries.append(...page.map(alertCard));
     before=page.at(-1)?.id??null;
     more.hidden=rows.length<=pageSize;
@@ -168,7 +170,7 @@ window.createQuoteAlerts=function createQuoteAlerts({panel,e,append,btn,dialog,s
    headerNumber=e('span',unread.total||'','qt-alert-number');
    headerNumber.hidden=!unread.total;
    headerNumber.setAttribute('aria-live','polite');
-   return append(btn('견적 알림',()=>open(),'qt-alert-button'),headerNumber);
+   return append(btn('수주 알림',()=>open(),'qt-alert-button'),headerNumber);
   },
   navigation(button){
    navNumber=e('span',unread.total||'','qt-alert-number');

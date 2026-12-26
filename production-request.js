@@ -36,7 +36,7 @@ window.createProductionRequests=function createProductionRequests(ui){
   const conditions=[...new Set(items.map(item=>together(label(installation,item.install),item.material,item.color)).filter(Boolean))];
   const rows=[
    [cell('생산 / 설치 요청서',12,'title','center'),head('요청날짜',3),rowLabel(body.request_date,5)],
-   [cell(together('견적번호 '+s.quote_number,'프로젝트번호 '+order.project_no,revision(edition)+(draft?' · 초안':'')),12,'reference','center'),head('영업담당',3),rowLabel(body.salesperson,5)],
+   [cell(together('수주번호 '+s.quote_number,'프로젝트번호 '+order.project_no,revision(edition)+(draft?' · 초안':'')),12,'reference','center'),head('영업담당',3),rowLabel(body.salesperson,5)],
    [head('현장 담당 연락처',20)],
    [head('업체명',6),head('현장 담당자',5),head('직책',3),head('TEL',6)],
    [rowLabel(body.company_name,6),rowLabel(body.contact_name,5),rowLabel(body.contact_position,3),rowLabel(body.contact_phone,6)],

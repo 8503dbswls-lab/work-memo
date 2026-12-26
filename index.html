@@ -81,7 +81,7 @@ login.onclick=async()=>{
   pw.value='';
   let role=await request('/rest/v1/rpc/workmemo_company_role',{});
   if(!role&&(await request(staffTable+'?select=rev')).length===1)role='viewer';
-  const badges={owner:'관리자 · 전체 관리',office:'사무실 · 전체 업무 관리',field:'현장 · 제조공정 수정',representative:'대표님 · 견적 및 업무 조회',viewer:'직원 · 조회 전용'};
+  const badges={owner:'관리자 · 전체 관리',office:'사무실 · 전체 업무 관리',field:'현장 · 제조공정 수정',representative:'대표님 · 수주 및 업무 조회',viewer:'직원 · 조회 전용'};
   if(!Object.hasOwn(badges,role)){
    session=null;
    msg.textContent='접근 권한이 없습니다. 관리자에게 계정 승인을 요청하세요.';
@@ -156,10 +156,10 @@ pw.onkeydown=e=>{if(e.key==='Enter')login.click()}
 logout.onclick=async()=>{if(session){try{await fetch(base+'/auth/v1/logout?scope=local',{method:'POST',headers:{apikey:api,Authorization:'Bearer '+session.access_token},signal:AbortSignal.timeout(5000)})}catch{}}session=null;location.reload()}
 </script>
 <script src="quote-regions.js?v=quote-check-1"></script>
-<script src="quote-alerts.js?v=order-request-wording-1"></script>
+<script src="quote-alerts.js?v=order-intake-labels-1"></script>
 <script src="production-request-word.js?v=production-request-editor-1"></script>
-<script src="production-request.js?v=order-request-wording-1"></script>
-<script src="quotes.js?v=order-request-wording-1"></script>
-<script src="workspace.js?v=order-request-wording-1"></script>
+<script src="production-request.js?v=order-intake-labels-1"></script>
+<script src="quotes.js?v=order-intake-labels-1"></script>
+<script src="workspace.js?v=order-intake-labels-1"></script>
 </body>
 </html>

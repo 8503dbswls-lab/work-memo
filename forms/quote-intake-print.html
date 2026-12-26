@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>견적 접수 체크리스트 인쇄 · 피엔디산업</title>
+  <title>수주 접수 체크리스트 인쇄 · 피엔디산업</title>
   <style>
     * { box-sizing:border-box; }
     body {
@@ -35,11 +35,11 @@
 </head>
 <body>
   <header>
-    <h1>견적 접수 체크리스트</h1>
+    <h1>수주 접수 체크리스트</h1>
     <button type="button" id="paper-print" disabled>인쇄</button>
   </header>
-  <p id="paper-error" role="status" hidden>인쇄 미리보기를 불러오지 못했어요. <a href="quote-intake-checklist.pdf">PDF 열기</a></p>
-  <img id="paper-sheet" src="quote-intake-checklist.png" width="2481" height="3508" alt="A4 한 장에 두 장씩 배치한 견적 접수 체크리스트">
+  <p id="paper-error" role="status" hidden>인쇄 미리보기를 불러오지 못했어요. <a href="quote-intake-checklist.pdf?v=order-intake-labels-1">PDF 열기</a></p>
+  <img id="paper-sheet" src="quote-intake-checklist.png?v=order-intake-labels-1" width="2481" height="3508" alt="A4 한 장에 두 장씩 배치한 수주 접수 체크리스트">
   <script>
     const sheet = document.getElementById('paper-sheet');
     const print = document.getElementById('paper-print');
