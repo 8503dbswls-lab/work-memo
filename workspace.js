@@ -1068,6 +1068,12 @@ function input(parent,label,value='',type='text',opts={}){
  if(type==='checkbox'){x.checked=Boolean(value);l.className='ws-check';l.prepend(x)}else l.append(x);
  parent.append(l);return x
 }
+function whitePaintChoice(colorField){
+ return btn('화이트',()=>{
+  colorField.value='화이트';
+  colorField.dispatchEvent(new Event('input',{bubbles:true}));
+ },'ws-paint-choice');
+}
 function controls(d,save,label='저장'){if(viewing()){d.querySelectorAll('input,textarea,select,button').forEach(x=>x.disabled=true);d.append(btn('닫기',()=>d.close()));return}const actions=e('div',undefined,'ws-actions');actions.append(btn(label,async()=>{const b=actions.firstChild;if(b.disabled)return;b.disabled=true;try{if(await save())d.close()}finally{b.disabled=false}},'primary'),btn('취소',()=>d.close()));d.append(actions)}
 function purchaseDetailEditor(parent,p,key,label){
  const card=e('div',undefined,'ws-child'),rows=e('div'),entries=[];
@@ -1183,9 +1189,12 @@ function projectDialog(existing){
   }
   card.append(grid);
   const product=input(grid,'품목',obj.product,'text',{required:true,placeholder:'에어샤워기 / 패스박스'}),spec=input(grid,'규격·모델',obj.spec),quantity=input(grid,'수량',obj.qty,'number',{min:1,step:1}),remarks=input(grid,'현장 전달사항',obj.note),paint=input(card,'도장 여부',paintStatus(obj),'text',{choices:[{value:'unknown',label:'미확인'},{value:'yes',label:'있음'},{value:'no',label:'없음'}]}),install=input(card,'설치 있음',obj.install,'checkbox');
-  const paintColor=input(card,'도장 색상',obj.paintColor||'','text',{placeholder:'예: 아이보리, RAL 7035'});
+  const paintField=e('div',undefined,'ws-paint-field');
+  const paintColor=input(paintField,'도장 색상',obj.paintColor||'','text',{placeholder:'예: 아이보리, 화이트, RAL 7035'});
+  paintField.append(whitePaintChoice(paintColor));
+  card.append(paintField);
   card.append(stage);const dates={};for(const [k,label] of productionColumns.filter(([k])=>k!=='purchase'))dates[k]=k==='dispatch'?input(stage,label,obj.dispatch||'','text',{choices:dispatchOptions}):input(stage,label+' 완료일',obj.dates[k]||'','date');
-  function sync(){paintColor.disabled=paint.value!=='yes';paintColor.parentElement.hidden=paintColor.disabled;for(const k of ['paint','install']){dates[k].disabled=!(k==='paint'?paint.value==='yes':install.checked);dates[k].parentElement.hidden=dates[k].disabled}}
+  function sync(){paintColor.disabled=paint.value!=='yes';paintField.hidden=paintColor.disabled;for(const k of ['paint','install']){dates[k].disabled=!(k==='paint'?paint.value==='yes':install.checked);dates[k].parentElement.hidden=dates[k].disabled}}
   paint.onchange=install.onchange=sync;sync();
   const office=viewing()?{value:''}:input(card,'사무실 비고',obj.office||'');const entry={office,obj,product,spec,quantity,remarks,paint,paintColor,install,dates,card};entries.push(entry);if(!c)card.append(btn('이 제품 제거',()=>{entries.splice(entries.indexOf(entry),1);card.remove()}));list.append(card)
  }
@@ -1617,7 +1626,7 @@ function reviewDialog(){
  },'검토 기록 저장')
 }
 const quoteWorkflow=window.createQuoteWorkflow?.({
- panel,e,append,btn,section,input,dialog,table,request,storageRequest,token,today,validDate,changedAtText,role:companyRole,
+ panel,e,append,btn,section,input,whitePaintChoice,dialog,table,request,storageRequest,token,today,validDate,changedAtText,role:companyRole,
  reloadProjects:()=>{revision=null;if(page==='dashboard')void load();}
 });
 setInterval(()=>{

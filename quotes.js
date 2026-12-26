@@ -1,7 +1,7 @@
 /* Office and representative estimate workflow. */
 window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
  'use strict';
- const {panel, e, append, btn, section, input, dialog, table, request, storageRequest, token, today, validDate, changedAtText, role, reloadProjects}=ui;
+ const {panel, e, append, btn, section, input, whitePaintChoice, dialog, table, request, storageRequest, token, today, validDate, changedAtText, role, reloadProjects}=ui;
  const companyPath='/rest/v1/workmemo_quote_companies';
  const standardModelPath='/rest/v1/workmemo_quote_standard_models';
  const quotePath='/rest/v1/workmemo_quotes';
@@ -85,7 +85,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
  const taskBadge=(state,text)=>e('span',text,'qt-task qt-task-'+state);
  const alerts=window.createQuoteAlerts({panel,e,append,btn,dialog,status,canCall,allowed,representative,changedAtText,taskBadge,
   openQuote:row=>quoteDocument(row.quote_id,row.location_id,0,row)});
- const productionRequests=window.createProductionRequests({e,append,btn,dialog,input,status,canCall,allowed,office,changedAtText,
+ const productionRequests=window.createProductionRequests({e,append,btn,dialog,input,whitePaintChoice,status,canCall,allowed,office,changedAtText,
   fromQuote:productionFromQuote,quoteDocument,references:referenceSection,onSaved:action=>{
    if(action==='complete')reloadProjects();
    if(pageRoot?.isConnected)void readList();

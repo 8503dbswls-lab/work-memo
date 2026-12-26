@@ -1,7 +1,7 @@
 /* Production and installation requests attached to a confirmed delivery location. */
 'use strict';
 window.createProductionRequests=function createProductionRequests(ui){
- const {e,append,btn,dialog,input,status,canCall,allowed,office,changedAtText,fromQuote,quoteDocument,references,onSaved}=ui;
+ const {e,append,btn,dialog,input,whitePaintChoice,status,canCall,allowed,office,changedAtText,fromQuote,quoteDocument,references,onSaved}=ui;
  const api='/rest/v1/';
  const orders=api+'workmemo_quote_location_orders';
  const requests=api+'workmemo_production_requests';
@@ -14,6 +14,7 @@ window.createProductionRequests=function createProductionRequests(ui){
  const installation=[['finished','완제품 설치'],['assembly','현장 조립·설치'],['transport','이송만']];
  const doorPositions=[['1','2','3','4','9'],['5','6','7','8','10']];
  const clean=value=>String(value??'').trim();
+ const isSteel=value=>/^(?:스틸|철판|STEEL|SPCC|SGCC|SECC|SS41|SS400)(?=$|[\s(/·,-])/i.test(clean(value));
  const label=(choices,value)=>choices.find(([code])=>code===value)?.[1]||'';
  const together=(...values)=>values.filter(Boolean).join(' · ');
  const revision=n=>'Rev 01'+(n>1?'-'+String(n-1).padStart(2,'0'):'');
@@ -150,8 +151,14 @@ window.createProductionRequests=function createProductionRequests(ui){
    field(fields,'단위·확인',item,'unit',{placeholder:'예: EA'});
    const install=field(fields,'설치 방식',item,'install',{choices:installation});
    record.inputs={product,qty,install};
-   field(fields,'재질',item,'material',{placeholder:'예: SUS304, SPCC'});
-   field(fields,'도장·색상',item,'color',{placeholder:'예: 아이보리, 도장 없음'});
+   const material=field(fields,'재질',item,'material',{placeholder:'예: SUS304, SPCC'});
+   const paintField=e('div',undefined,'ws-paint-field');
+   const color=field(paintField,'도장·색상',item,'color',{placeholder:'예: 아이보리, 화이트, 도장 없음'});
+   const white=whitePaintChoice(color);
+   function updatePaintChoices(){white.hidden=!isSteel(material.value);}
+   material.addEventListener('input',updatePaintChoices);
+   updatePaintChoices();
+   fields.append(append(paintField,white));
    const door=field(fields,'도어 방향 (기존 양식 번호)',item,'door_direction',{choices:doorPositions.flat().map(number=>[number,number+'번'])});
    function showDoor(){door.parentElement.hidden=item.kind!=='air_shower';}
    kind.addEventListener('input',()=>{

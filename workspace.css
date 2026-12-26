@@ -42,6 +42,9 @@ body.workspace-wide{max-width:1240px;padding:22px}
 .ws-dialog input[type=checkbox]{width:17px;display:inline;margin:0 5px 0 0;vertical-align:middle}
 .ws-dialog label.ws-check{display:inline-flex;align-items:center;margin-right:18px;gap:3px}
 .ws-dialog label.ws-check>*{width:auto}
+.ws-paint-field:not([hidden]){display:flex;align-items:flex-end;gap:6px;min-width:0}
+.ws-paint-field>label{flex:1;min-width:0}
+.ws-paint-choice{flex:none;min-height:44px;margin:0 0 7px;white-space:nowrap}
 .ws-child{border:1px solid #cfdbe3;border-radius:8px;padding:12px;margin:10px 0}
 .ws-child h3{margin:0}
 .ws-child .ws-stage{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 8px}
