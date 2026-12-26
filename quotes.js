@@ -31,7 +31,8 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
  const defaultRatings={domestic:{voltage:'380',frequency:'60'},overseas:{voltage:'',frequency:''}};
  const installation=[['finished','완제품 설치'],['assembly','현장 조립·설치'],['transport','이송만 (설치 없음)']];
  const material=[['sus304','SUS304'],['steel','스틸'],['other','기타']];
- const paint=[['ivory','아이보리'],['custom','지정 색상'],['none','도장 없음']];
+ const whitePaint='화이트';
+ const paint=[['ivory','아이보리'],['white',whitePaint],['custom','지정 색상'],['none','도장 없음']];
  const doorOperation=[['manual','수동문'],['auto','자동문']];
  const doorStyle=[['swing','여닫이'],['slide','슬라이드']];
  const doorStyleByOperation=new Map([['manual','swing'],['auto','slide']]);
@@ -342,13 +343,19 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
   parent.append(group);
  }
  function paintFields(parent,model,colorKey,customKey,title='도장색상',customTitle='지정 색상'){
+  const isWhite=model[colorKey]==='custom'&&clean(model[customKey])===whitePaint;
+  const selection={value:isWhite?'white':model[colorKey]};
+  const customColor={value:isWhite?'':model[customKey]};
   const custom=e('div',undefined,'qt-manual');
-  const entered=textField(custom,customTitle,model,customKey);
-  quickChoice(parent,title,model,colorKey,paint,{change:value=>{
+  const entered=textField(custom,customTitle,customColor,'value');
+  entered.addEventListener('input',()=>{model[customKey]=customColor.value;});
+  quickChoice(parent,title,selection,'value',paint,{change:value=>{
+   model[colorKey]=value==='white'?'custom':value;
+   model[customKey]=value==='white'?whitePaint:customColor.value;
    custom.hidden=value!=='custom';
    if(!custom.hidden)entered.focus();
   }});
-  custom.hidden=model[colorKey]!=='custom';
+  custom.hidden=selection.value!=='custom';
   parent.append(custom);
  }
  function electricalFields(parent,model,{empty='미확인',blankRatings=false}={}){
