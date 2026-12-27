@@ -1024,8 +1024,15 @@ function projectPage(){
  panel.dataset.projectMode=history?'history':'active';
  section(history?'완료·취소 프로젝트':'프로젝트 관리',[btn(history?'진행 목록':'완료·취소 이력',()=>{history=!history;render()}),btn('Excel용 CSV',exportProjects),btn('새 프로젝트',()=>projectDialog(),'primary')]);
  row('생산요청서 또는 같은 납기처를 상위 프로젝트로 묶고, 상품별로 하위 번호를 부여합니다.');
- for(const p of sorted(db.projects).filter(p=>p.cancelled?history:p.children.some(c=>completed(c)===history))){
-  const card=e('section',undefined,'ws-card'),head=append(e('div',undefined,'ws-top'),append(e('div'),e('h3',p.code+' · '+projectCustomerLabel(p)),e('p',formatDate(p)+' · '+(p.cancelled?'수주 취소':p.planned?'예정':'확정'))),btn('정보 수정 / 제품 추가',()=>projectDialog(p)));
+ const projects=sorted(db.projects).filter(p=>p.cancelled?history:p.children.some(c=>completed(c)===history));
+ const requestActions=quoteWorkflow&&quoteAccess()?new Map():null;
+ const requestStatus=e('div',undefined,'ws-actions');requestStatus.hidden=true;
+ if(requestActions&&projects.length)panel.append(requestStatus);
+ for(const p of projects){
+  const detail=btn('정보 수정 / 제품 추가',()=>projectDialog(p));
+  const actions=requestActions?append(e('div',undefined,'ws-actions'),detail):detail;
+  requestActions?.set(p.id,actions);
+  const card=e('section',undefined,'ws-card'),head=append(e('div',undefined,'ws-top'),append(e('div'),e('h3',p.code+' · '+projectCustomerLabel(p)),e('p',formatDate(p)+' · '+(p.cancelled?'수주 취소':p.planned?'예정':'확정'))),actions);
   card.dataset.projectAnchor=p.id||p.code;
   const children=p.children.filter(c=>p.cancelled||completed(c)===history);
   card.append(head,projectMobileSummary(p,children));
@@ -1049,7 +1056,23 @@ function projectPage(){
   setExpanded();
   card.append(toggle,stagesTable);panel.append(card)
  }
- if(!db.projects.some(p=>p.cancelled?history:p.children.some(c=>completed(c)===history)))panel.append(empty(history?'완료·취소 이력이 없습니다.':'진행 프로젝트가 없습니다.'));
+ if(!projects.length)panel.append(empty(history?'완료·취소 이력이 없습니다.':'진행 프로젝트가 없습니다.'));
+ if(requestActions?.size)void linkProductionRequests(requestActions,requestStatus);
+}
+async function linkProductionRequests(actions,feedback){
+ feedback.hidden=true;
+ try{
+  const records=await quoteWorkflow.projectProductionRequests([...actions.keys()]);
+  if(!feedback.isConnected)return;
+  for(const record of records){
+   actions.get(record.project_id)?.prepend(btn('생산요청서 보기',()=>quoteWorkflow.openProjectProductionRequest(record)));
+  }
+ }catch{
+  if(!feedback.isConnected)return;
+  feedback.replaceChildren(e('span','생산요청서 연결을 불러오지 못했어요.'),
+   btn('다시 불러오기',()=>linkProductionRequests(actions,feedback)));
+  feedback.hidden=false;
+ }
 }
 function dialog(title){
  popup?.remove();

@@ -1028,7 +1028,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
  }
 
  function draftDocument(id,locationId,confirmedProjectNo=''){
-  return productionRequests.open(id,locationId,confirmedProjectNo);
+  return productionRequests.open(id,locationId,{confirmedProjectNo});
  }
  function productionState(order){
   const record=Array.isArray(order.production)?order.production[0]:order.production;
@@ -1914,6 +1914,8 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
    return readList();
   },
   navigation(button){alerts.navigation(button);alerts.start();},
+  projectProductionRequests:productionRequests.listForProjects,
+  openProjectProductionRequest:record=>productionRequests.open(record.quote_id,record.location_id,{fromProject:true}),
   pendingProductionMetric,
   refresh(){void alerts.refresh();return readList();}
  };

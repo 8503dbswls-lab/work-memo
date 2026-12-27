@@ -274,25 +274,38 @@ window.createProductionRequests=function createProductionRequests(ui){
   return {...strings(body),items:body.items.map(item=>({...strings(item),qty:clean(item.qty)?Number(item.qty):null}))};
  }
 
- async function open(id,locationId,confirmedProjectNo=''){
+ async function listForProjects(projectIds){
+  if(!allowed())return [];
+  const ids=projectIds.filter(id=>/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id));
+  const size=35,batches=[];
+  for(let index=0;index<ids.length;index+=size){
+   batches.push(canCall(orders+'?select=project_id,quote_id,location_id,production:workmemo_production_requests!inner(edition)'+
+    '&status=eq.confirmed&production.edition=gt.0&project_id=in.('+ids.slice(index,index+size).join(',')+')'));
+  }
+  return (await Promise.all(batches)).flat();
+ }
+
+ async function open(id,locationId,{confirmedProjectNo='',fromProject=false}={}){
   if(!allowed())return;
-  const d=dialog('생산요청서 초안');d.classList.add('qt-dialog','pr-dialog');
+  const d=dialog(fromProject?'생산요청서':'생산요청서 초안');d.classList.add('qt-dialog','pr-dialog');
   const heading=d.firstElementChild,root=e('div'),message=status('생산요청서를 불러오는 중…');
   const back=()=>quoteDocument(id,locationId);
   const params=target(id,locationId);
-  const retry=btn('초안 다시 불러오기',()=>open(id,locationId,confirmedProjectNo));retry.hidden=true;
-  const backButton=btn('수주요청서로 돌아가기',back),closeButton=btn('닫기',()=>d.close());
-  d.append(root,message,append(e('div',undefined,'ws-actions'),retry,backButton,closeButton));
+  const retry=btn('다시 불러오기',()=>open(id,locationId,{confirmedProjectNo,fromProject}));retry.hidden=true;
+  const backButton=btn('수주요청서로 돌아가기',back),closeButton=btn(fromProject?'프로젝트로 돌아가기':'닫기',()=>d.close());
+  d.append(root,message,append(e('div',undefined,'ws-actions'),retry,...(fromProject?[]:[backButton]),closeButton));
   if(confirmedProjectNo)root.append(e('p','발주 확정 완료 · '+confirmedProjectNo,'qt-order-badge qt-order-confirmed qt-confirm-receipt'));
   let order,doc,initialBody,edits,issued=null,saving=false;
   d.addEventListener('cancel',event=>{if(saving)event.preventDefault();});
   try{
+   const documentPath=fromProject?editions+'?select=edition,body&'+params+'&order=edition.desc&limit=1':
+    requests+'?select=body,rev,released_rev,edition,updated_at&'+params;
    const [[record],[saved]]=await Promise.all([
     canCall(orders+'?select=project_no,snapshot,confirmed_at&'+params+'&status=eq.confirmed'),
-    canCall(requests+'?select=body,rev,released_rev,edition,updated_at&'+params)
+    canCall(documentPath)
    ]);
    if(!active(d))return;
-   if(!record?.snapshot)throw Error('Production request unavailable');
+   if(!record?.snapshot||(fromProject&&!saved?.body))throw Error('Production request unavailable');
    order=record;doc=saved;initialBody=fromQuote(order);message.textContent='';
    view();
   }catch{if(active(d)){message.textContent='생산요청서를 불러오지 못했어요.';retry.hidden=false;}}
@@ -303,7 +316,7 @@ window.createProductionRequests=function createProductionRequests(ui){
   }
 
   function view(historical=null){
-   const current=isReleased(doc),draft=!historical&&!current;
+   const current=fromProject||isReleased(doc),draft=!historical&&!current;
    const number=historical?.edition||(current?doc.edition:(doc?.edition||0)+1);
    const body=historical?.body||currentBody();
    const rows=sheetRows(body,order,number,draft);
@@ -312,7 +325,7 @@ window.createProductionRequests=function createProductionRequests(ui){
    if(confirmedProjectNo)root.append(e('p','발주 확정 완료 · '+confirmedProjectNo,'qt-order-badge qt-order-confirmed qt-confirm-receipt'));
    const controls=e('div',undefined,'pr-toolbar ws-actions');
    if(historical)controls.append(btn('현재 문서 보기',()=>view()));
-   else if(office()){
+   else if(!fromProject&&office()){
     const edit=btn('수정·보완',()=>editDocument(edit),'primary');controls.append(edit);
    }
    controls.append(btn('인쇄',()=>print(rows)),btn('워드 다운로드',()=>download(rows,order,number,draft,message)));
@@ -411,5 +424,5 @@ window.createProductionRequests=function createProductionRequests(ui){
   }
  }
 
- return {open};
+ return {open,listForProjects};
 };
