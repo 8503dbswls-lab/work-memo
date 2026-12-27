@@ -32,17 +32,17 @@ window.createProductionRequests=function createProductionRequests(ui){
  const head=(text,span)=>cell(text,span,'heading','center');
  const rowLabel=(text,span)=>cell(text,span,'','center');
 
- function conditionRows(body){
-  const powers=body.items.map(item=>itemPower(item,body));
+ function conditionRows(body,airShowers){
+  const powers=airShowers.map(item=>itemPower(item,body));
   const usedPower=new Set(powers.map(voltagePhase));
   const extraPower=[...usedPower].filter(value=>value&&!standardPower.includes(value));
   const powerChoices=[...standardPower,...extraPower.slice(0,1)].map(name=>({name,selected:usedPower.has(name)}));
   if(extraPower.length>1)powerChoices.at(-1).name='기타 전원';
   const usedFrequency=new Set(powers.map(power=>power.frequency||''));
 
-  const usedInstall=new Set(body.items.map(item=>item.install));
-  const usedMaterial=new Set(body.items.map(item=>clean(item.material).toUpperCase()));
-  const usedColor=new Set(body.items.map(item=>clean(item.color)));
+  const usedInstall=new Set(airShowers.map(item=>item.install));
+  const usedMaterial=new Set(airShowers.map(item=>clean(item.material).toUpperCase()));
+  const usedColor=new Set(airShowers.map(item=>clean(item.color)));
   const steel=usedMaterial.has('스틸')&&!usedMaterial.has('SPCC')?'스틸':'SPCC';
   const standardMaterial=['SUS304',steel];
   const extraMaterials=[...usedMaterial].filter(value=>value&&!standardMaterial.includes(value));
@@ -63,7 +63,7 @@ window.createProductionRequests=function createProductionRequests(ui){
   ],installWidth)];
   const powerByItem=usedPower.size>1||usedFrequency.size>1;
   const possibleFrequency=powers[0]?.frequency;
-  const powerNote=together(usedFrequency.size===1&&possibleFrequency?possibleFrequency+'Hz':'',body.power_note,
+  const powerNote=together(usedFrequency.size===1&&possibleFrequency?possibleFrequency+'Hz':'',airShowers.length?body.power_note:'',
    powerByItem?'전원은 품목별 비고 참조':'');
   const installNote=usedInstall.size>1||usedMaterial.size>1||extraMaterials.length||usedColor.size>1?'설치·재질·색상은 품목별 비고 참조':'';
   return {powerByItem,rows:[
@@ -74,10 +74,13 @@ window.createProductionRequests=function createProductionRequests(ui){
  }
 
  function itemNotes(item,body,powerByItem){
-  const power=powerByItem||item.phase||item.voltage||item.frequency?electricity(itemPower(item,body)):'';
-  return [item.spec,
-   together(item.door_direction?'도어 방향 '+item.door_direction+'번':'',power?'전원 '+power:''),
-   together(label(installation,item.install),item.material,item.color),item.note
+  const airShower=item.kind==='air_shower';
+  const install=label(installation,item.install);
+  const power=!airShower||powerByItem||item.phase||item.voltage||item.frequency?electricity(itemPower(item,body)):'';
+  const finish=airShower?'':together(item.material?'전체 재질 '+item.material:'',item.color);
+  return [finish,item.spec,
+   together(airShower&&item.door_direction?'도어 방향 '+item.door_direction+'번':'',power?'전원 '+power:''),
+   airShower?together(install,item.material,item.color):install,item.note
   ].filter(Boolean).join('\n');
  }
 
@@ -86,7 +89,8 @@ window.createProductionRequests=function createProductionRequests(ui){
   const airShowers=items.filter(item=>item.kind==='air_shower');
   const doors=doorPositions.flat().filter(number=>airShowers.some(item=>item.door_direction===number));
   const address=body.delivery_scope==='overseas'?together('해외·수출',body.site_name):[body.site_name,body.address].filter(Boolean).join('\n');
-  const conditions=conditionRows(body);
+  const conditions=conditionRows(body,airShowers);
+  const note=[body.note,!airShowers.length&&body.power_note?'전원 비고 '+body.power_note:''].filter(Boolean).join('\n');
   const rows=[
    [cell('생산 / 설치 요청서',20,'title','center'),head('요청날짜',4),rowLabel(body.request_date,12)],
    [cell(together('수주번호 '+s.quote_number,'프로젝트번호 '+order.project_no,revision(edition)+(draft?' · 초안':'')),20,'reference','center'),head('영업담당',4),rowLabel(body.salesperson,12)],
@@ -100,7 +104,7 @@ window.createProductionRequests=function createProductionRequests(ui){
     [{...cell(doors.length?'선택 '+doors.map(number=>number+'번').join(' · '):'',columns,'doors','center'),doors}]);
   }
   rows.push(...conditions.rows,
-   [head('기타사항',4),cell(body.note,32,'general-note')],
+   [head('기타사항',4),cell(note,32,'general-note')],
    [head('납품 내역',23),head('비고',13)],
    [cell('순위',3,'option','center'),cell('품목',15,'option','center'),cell('수량',2,'option','center'),cell('확인',3,'option','center'),cell('',13,'remarks-top')]);
   const itemRemarks=items.map(item=>itemNotes(item,body,conditions.powerByItem));
