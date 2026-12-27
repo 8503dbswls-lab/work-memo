@@ -624,8 +624,8 @@ function processSummary(p,c,editable=true,foldStages=false){
  return box;
 }
 
-function progressWithProcess(c,p,foldStages=false){
- const progress=progressCell(c,p),process=processSummary(p,c,true,foldStages);
+function progressWithProcess(c,p){
+ const progress=progressCell(c,p),process=processSummary(p,c,true,true);
  return process?append(e('div',undefined,'mfg-progress-cell'),progress,process):progress;
 }
 
@@ -1094,7 +1094,7 @@ function projectCard(p,children,actions,searching){
  card.dataset.projectAnchor=key;
  const details=table(['제품번호','품목 / 규격','수량','생산요청서','발주','제작','도장','출고 형태','포장','출고','설치','상태'],
   children.map(c=>[childLabel(p,c),c.product+(c.spec?' / '+c.spec:''),c.qty,
-   ...productionColumns.map(([column])=>projectStageCell(p,c,column)),p.cancelled?pill('수주 취소','danger'):progressWithProcess(c,p,true)]));
+   ...productionColumns.map(([column])=>projectStageCell(p,c,column)),p.cancelled?pill('수주 취소','danger'):progressWithProcess(c,p)]));
  details.id='ws-project-stages-'+key;
  details.classList.add('ws-project-stages');
  const toggle=btn('공정 상세 펼치기',()=>{
@@ -1290,7 +1290,7 @@ function projectDialog(existing){
  p.children.forEach(addChild);if(!viewing()){if(!p.children.length)addChild();d.append(btn('＋ 제품 추가',()=>addChild()))}
  function showProcessStates(){
   for(const {c,view} of processViews){
-   const summary=processSummary(p,c,false,page==='projects');
+   const summary=processSummary(p,c,false,['projects','dashboard'].includes(page));
    view.hidden=!summary;
    view.replaceChildren(...(summary?[summary]:[]));
   }
