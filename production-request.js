@@ -84,16 +84,16 @@ window.createProductionRequests=function createProductionRequests(ui){
   ].filter(Boolean).join('\n');
  }
 
- function sheetRows(body,order,edition,draft){
-  const s=order.snapshot,items=body.items;
+ function sheetRows(body,order,edition,draft,{shared=false}={}){
+  const quoteNumber=order.snapshot?.quote_number,items=body.items;
   const airShowers=items.filter(item=>item.kind==='air_shower');
   const doors=doorPositions.flat().filter(number=>airShowers.some(item=>item.door_direction===number));
   const address=body.delivery_scope==='overseas'?together('해외·수출',body.site_name):[body.site_name,body.address].filter(Boolean).join('\n');
   const conditions=conditionRows(body,airShowers);
   const note=[body.note,!airShowers.length&&body.power_note?'전원 비고 '+body.power_note:''].filter(Boolean).join('\n');
   const rows=[
-   [cell('생산 / 설치 요청서',20,'title','center'),head('요청날짜',4),rowLabel(body.request_date,12)],
-   [cell(together('수주번호 '+s.quote_number,'프로젝트번호 '+order.project_no,revision(edition)+(draft?' · 초안':'')),20,'reference','center'),head('영업담당',4),rowLabel(body.salesperson,12)],
+   [cell('생산 / 설치 요청서',20,'title','center'),head(shared?'발행일':'요청날짜',4),rowLabel(body.request_date,12)],
+   [cell(together(quoteNumber?'수주번호 '+quoteNumber:'','프로젝트번호 '+order.project_no,revision(edition)+(draft?' · 초안':'')),20,'reference','center'),head('영업담당',4),rowLabel(body.salesperson,12)],
    [head('현장 담당 연락처',columns)],
    [head('업체명',12),head('현장 담당자',12),head('TEL',12)],
    [cell(body.company_name,12,'contact','center'),cell(together(body.contact_name,body.contact_position),12,'contact','center'),cell(body.contact_phone,12,'contact','center')],
@@ -107,7 +107,8 @@ window.createProductionRequests=function createProductionRequests(ui){
    [head('기타사항',4),cell(note,32,'general-note')],
    [head('납품 내역',23),head('비고',13)],
    [cell('순위',3,'option','center'),cell('품목',15,'option','center'),cell('수량',2,'option','center'),cell('확인',3,'option','center'),cell('',13,'remarks-top')]);
-  const itemRemarks=items.map(item=>itemNotes(item,body,conditions.powerByItem));
+  const itemRemarks=items.map(item=>shared?[item.spec,item.color&&('도장 · '+item.color),item.note].filter(Boolean).join('\n'):
+   itemNotes(item,body,conditions.powerByItem));
   const occupiedLines=itemRemarks.reduce((total,notes)=>total+Math.ceil(notes.split('\n').length/2),0);
   const lineCount=items.length+Math.max(0,8-occupiedLines);
   for(let index=0;index<lineCount;index++){
@@ -274,6 +275,35 @@ window.createProductionRequests=function createProductionRequests(ui){
   return {...strings(body),items:body.items.map(item=>({...strings(item),qty:clean(item.qty)?Number(item.qty):null}))};
  }
 
+ function sharedItem(item){
+  const spec=clean(item.spec),lines=spec.split('\n').map(clean).filter(Boolean);
+  const uniqueMatch=pattern=>{
+   const matches=[...new Set(lines.filter(line=>pattern.test(line)))];
+   return matches.length===1?matches[0].match(pattern):null;
+  };
+  const power=uniqueMatch(/^(?:(\d{3})V(?:\s+|$))?(?:(단상|삼상)(?:\s+|$))?(?:(50|60)Hz)?$/);
+  const material=uniqueMatch(/^(?:SUS304|SUS316L?|SPCC|SGCC|SECC|SS41|SS400|스틸|스텐|철판)$/i)?.[0]||'';
+  const direction=uniqueMatch(/^도어 방향 ([1-9]|10)번$/)?.[1]||'';
+  const install=installation.find(([,name])=>lines.at(-1)===name)?.[0]||'';
+  const color=item.paint===true||item.dates?.paint?clean(item.paintColor):item.paint==='none'?'도장 없음':'';
+  return {product:item.product,qty:item.qty,spec,note:item.note,unit:'EA',
+   kind:/에어\s*샤워|air[\s-]*shower/i.test(item.product)?'air_shower':'other',door_direction:direction,material,install,color,
+   voltage:power?.[1]||'',phase:phases.find(([,name])=>name===power?.[2])?.[0]||'',frequency:power?.[3]||''};
+ }
+
+ function openSharedProject(project,issue){
+  const d=dialog('현장용 생산요청서');d.classList.add('qt-dialog','pr-dialog');
+  const date=Date.parse(issue.changedAt);
+  const issuedDate=Number.isFinite(date)?new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'}).format(date):'';
+  const body={request_date:issuedDate,company_name:project.customer,contact_name:project.contact,contact_phone:project.phone,
+   address:project.address,due:project.due,due_planned:project.planned,due_note:project.dueText,note:project.note,
+   items:project.children.map(sharedItem)};
+  const rows=sheetRows(body,{project_no:project.code},issue.edition,false,{shared:true});
+  d.append(append(e('div',undefined,'pr-document-status'),e('span','보완 완료','qt-order-badge qt-order-confirmed'),
+   e('span','프로젝트 상세 정보 기준','qt-doc-ref')),append(e('div',undefined,'pr-preview'),paper(rows)),
+   btn('프로젝트로 돌아가기',()=>d.close()));
+ }
+
  async function listForProjects(projectIds){
   if(!allowed())return [];
   const ids=projectIds.filter(id=>/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id));
@@ -424,5 +454,5 @@ window.createProductionRequests=function createProductionRequests(ui){
   }
  }
 
- return {open,listForProjects};
+ return {open,listForProjects,openSharedProject};
 };

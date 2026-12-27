@@ -1916,6 +1916,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
   navigation(button){alerts.navigation(button);alerts.start();},
   projectProductionRequests:productionRequests.listForProjects,
   openProjectProductionRequest:record=>productionRequests.open(record.quote_id,record.location_id,{fromProject:true}),
+  openSharedProductionRequest:productionRequests.openSharedProject,
   pendingProductionMetric,
   refresh(){void alerts.refresh();return readList();}
  };

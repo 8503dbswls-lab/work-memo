@@ -1026,11 +1026,14 @@ function projectPage(){
  row('생산요청서 또는 같은 납기처를 상위 프로젝트로 묶고, 상품별로 하위 번호를 부여합니다.');
  const projects=sorted(db.projects).filter(p=>p.cancelled?history:p.children.some(c=>completed(c)===history));
  const requestActions=quoteWorkflow&&quoteAccess()?new Map():null;
+ const sharedIssues=quoteWorkflow&&factoryMode()?sharedProductionIssues(db.changes):null;
  const requestStatus=e('div',undefined,'ws-actions');requestStatus.hidden=true;
  if(requestActions&&projects.length)panel.append(requestStatus);
  for(const p of projects){
   const detail=btn('정보 수정 / 제품 추가',()=>projectDialog(p));
-  const actions=requestActions?append(e('div',undefined,'ws-actions'),detail):detail;
+  const issue=sharedIssues?.get(p.id);
+  const actions=requestActions||issue?append(e('div',undefined,'ws-actions'),detail):detail;
+  if(issue)actions.prepend(btn('생산요청서 보기',()=>quoteWorkflow.openSharedProductionRequest(p,issue)));
   requestActions?.set(p.id,actions);
   const card=e('section',undefined,'ws-card'),head=append(e('div',undefined,'ws-top'),append(e('div'),e('h3',p.code+' · '+projectCustomerLabel(p)),e('p',formatDate(p)+' · '+(p.cancelled?'수주 취소':p.planned?'예정':'확정'))),actions);
   card.dataset.projectAnchor=p.id||p.code;
@@ -1058,6 +1061,18 @@ function projectPage(){
  }
  if(!projects.length)panel.append(empty(history?'완료·취소 이력이 없습니다.':'진행 프로젝트가 없습니다.'));
  if(requestActions?.size)void linkProductionRequests(requestActions,requestStatus);
+}
+function sharedProductionIssues(changes){
+ const issues=new Map();
+ for(const change of changes||[]){
+  for(const item of change.items||[]){
+   const initial=item.field==='새 프로젝트 등록'&&item.after==='Rev 01 · 보완 완료';
+   const revision=item.field==='생산요청서 개정'?/^Rev 01-(\d+)$/.exec(item.after)?.[1]:undefined;
+   const edition=initial?1:revision?Number(revision)+1:0;
+   if(edition>(issues.get(change.projectId)?.edition||0))issues.set(change.projectId,{edition,changedAt:change.changedAt});
+  }
+ }
+ return issues;
 }
 async function linkProductionRequests(actions,feedback){
  feedback.hidden=true;
