@@ -596,7 +596,7 @@ function processEditor(p,c,redraw){
  return group;
 }
 
-function processSummary(p,c,editable=true,showDetails=true){
+function processSummary(p,c,editable=true,foldStages=false){
  const shipped=Boolean(c.dates?.ship);
  if(p.cancelled)return null;
  if(!processAccess())return shipped?pill('제조 100%','good'):null;
@@ -611,19 +611,21 @@ function processSummary(p,c,editable=true,showDetails=true){
  const caption=editable&&officeProcessAccess()?btn(label,()=>processDialog(p,c),'ws-process-summary'+(shipped?' ws-pill good':'')):
   shipped?pill(label,'good'):e('strong',label,'mfg-summary-label');
  const box=append(e('div',undefined,'mfg-summary'),caption);
- if(shipped||!showDetails)return box;
+ if(shipped)return box;
  const states=e('div',undefined,'mfg-state-chips');
  for(const {name,status,recorded} of activeStages){
   if(status&&(recorded||status!=='waiting'))states.append(pill(name+' '+statusText[status],status==='done'?'good':status==='working'?'warn':''));
  }
- if(states.childElementCount)box.append(states);
+ if(states.childElementCount){
+  box.append(foldStages?append(e('details',undefined,'mfg-stage-details'),e('summary','제조 세부 내용'),states):states);
+ }
  if(paint==='unknown')box.append(e('small','도장 여부 확인 필요'));
  if(!processAvailable)box.append(e('small','제조공정 갱신 확인 필요'));
  return box;
 }
 
-function progressWithProcess(c,p){
- const progress=progressCell(c,p),process=processSummary(p,c);
+function progressWithProcess(c,p,foldStages=false){
+ const progress=progressCell(c,p),process=processSummary(p,c,true,foldStages);
  return process?append(e('div',undefined,'mfg-progress-cell'),progress,process):progress;
 }
 
@@ -989,8 +991,8 @@ function nextProjectCheck(p,c){
  if(childPurchaseComplete(p,c))return '제작 완료';
  return c.dates.request?'발주 완료':'생산요청서';
 }
-function projectSummary(p,children){
- const list=e('div',undefined,'ws-project-summary');
+function projectMobileSummary(p,children){
+ const list=e('div',undefined,'ws-project-mobile');
  const nextOnly=p.cancelled||isHeld(p);
  for(const c of children){
   const stage=stages.findLast(([key])=>applicable(c,key)&&projectStepComplete(p,c,key));
@@ -1007,7 +1009,7 @@ function projectSummary(p,children){
   if(nextOnly)product.append(e('span',nextProjectCheck(p,c)));
   else if(!completed(c))product.append(e('span','다음 확인 · '+nextProjectCheck(p,c),'ws-project-next'));
   if(c.dispatch)product.append(e('span','출고 형태 · '+c.dispatch));
-  const process=processSummary(p,c,true,false);
+  const process=processSummary(p,c,true,true);
   if(process)product.append(process);
   list.append(product);
  }
@@ -1067,7 +1069,7 @@ function projectPage(){
    if(issue)actions.prepend(btn('생산요청서 보기',()=>quoteWorkflow.openSharedProductionRequest(p,issue)));
    requestActions?.set(p.id,actions);
    const children=p.children.filter(c=>searching||p.cancelled||completed(c)===history);
-   results.append(projectCard(p,children,actions));
+   results.append(projectCard(p,children,actions,searching));
   }
   if(requestActions){
    const loadLinks=()=>{if(requestStatus.isConnected)void linkProductionRequests(requestActions,requestStatus);};
@@ -1084,31 +1086,29 @@ function projectMatches(p,terms){
  const text=[p.code,projectCustomerLabel(p),p.address,...p.children.flatMap(c=>[c.product,c.spec])].map(searchKey).join(' ');
  return terms.every(term=>term.code?codes.includes(term.code):text.includes(term.text));
 }
-function projectCard(p,children,actions){
- const status=p.cancelled?'수주 취소':children.length&&children.every(completed)?'완료':p.planned?'예정':'확정';
+function projectCard(p,children,actions,searching){
+ const status=p.cancelled?'수주 취소':searching&&children.length&&children.every(completed)?'완료':p.planned?'예정':'확정';
  const card=e('section',undefined,'ws-card');
  const info=append(e('div'),e('h3',p.code+' · '+projectCustomerLabel(p)),e('p',formatDate(p)+' · '+status));
  const key=p.id||p.code;
  card.dataset.projectAnchor=key;
- const details=e('div',undefined,'ws-project-stages');
+ const details=table(['제품번호','품목 / 규격','수량','생산요청서','발주','제작','도장','출고 형태','포장','출고','설치','상태'],
+  children.map(c=>[childLabel(p,c),c.product+(c.spec?' / '+c.spec:''),c.qty,
+   ...productionColumns.map(([column])=>projectStageCell(p,c,column)),p.cancelled?pill('수주 취소','danger'):progressWithProcess(c,p,true)]));
  details.id='ws-project-stages-'+key;
+ details.classList.add('ws-project-stages');
  const toggle=btn('공정 상세 펼치기',()=>{
   if(expandedProjectStages.has(key))expandedProjectStages.delete(key);else expandedProjectStages.add(key);
   setExpanded();
  },'ws-project-stage-toggle');
  toggle.setAttribute('aria-controls',details.id);
- card.append(append(e('div',undefined,'ws-top'),info,actions),projectSummary(p,children),toggle,details);
+ card.append(append(e('div',undefined,'ws-top'),info,actions),projectMobileSummary(p,children),toggle,details);
  setExpanded();
  return card;
 
  function setExpanded(){
   const expanded=expandedProjectStages.has(key);
-  if(expanded&&!details.firstChild){
-   details.append(table(['제품번호','품목 / 규격','수량','생산요청서','발주','제작','도장','출고 형태','포장','출고','설치','상태'],
-    children.map(c=>[childLabel(p,c),c.product+(c.spec?' / '+c.spec:''),c.qty,
-     ...productionColumns.map(([column])=>projectStageCell(p,c,column)),p.cancelled?pill('수주 취소','danger'):progressWithProcess(c,p)])));
-  }
-  details.hidden=!expanded;
+  details.classList.toggle('is-expanded',expanded);
   toggle.setAttribute('aria-expanded',String(expanded));
   toggle.textContent=expanded?'공정 상세 접기':'공정 상세 펼치기';
  }
@@ -1290,7 +1290,7 @@ function projectDialog(existing){
  p.children.forEach(addChild);if(!viewing()){if(!p.children.length)addChild();d.append(btn('＋ 제품 추가',()=>addChild()))}
  function showProcessStates(){
   for(const {c,view} of processViews){
-   const summary=processSummary(p,c,false);
+   const summary=processSummary(p,c,false,page==='projects');
    view.hidden=!summary;
    view.replaceChildren(...(summary?[summary]:[]));
   }
