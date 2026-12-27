@@ -381,6 +381,7 @@ const formatDate=p=>p.due||p.dueText||'미정';
 const moneyless=(n,unit)=>n===null||n===undefined?'미확인':n+' '+unit;
 const displayValue=v=>v===null||v===undefined||v===''?'미정':String(v);
 const changedAtText=v=>{try{return new Date(v).toLocaleString('ko-KR',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit'})}catch{return '일시 미확인'}};
+const changeRecordedText=change=>[changedAtText(change.changedAt),change.actorName].filter(Boolean).join(' · ');
 function majorProjectChanges(before,after){
  const result=[],add=(field,a,b)=>{a=displayValue(a);b=displayValue(b);if(a!==b)result.push({field,before:a,after:b})};
  add('수주 상태',before.cancelled?'취소':'진행',after.cancelled?'취소':'진행');
@@ -406,7 +407,7 @@ async function removeSalesChange(change,d,button){
 }
 function changeHistoryDialog(changes){
  const d=dialog('수주 특이사항 및 변동 이력');d.append(e('p','새 프로젝트 등록과 수주의 납기·수량·종류·규격·예정/확정·취소 변경을 기록합니다.'));
- for(const change of changes){const card=append(e('div',undefined,'ws-card ws-change'),e('h3',(change.projectCode||'프로젝트')+' · '+(change.customer||'고객사 미입력')),e('p',changedAtText(change.changedAt)));for(const item of change.items||[])card.append(append(e('div',undefined,'ws-change-row'),e('strong',item.field),e('span',displayValue(item.before)+' → '+displayValue(item.after))));
+ for(const change of changes){const card=append(e('div',undefined,'ws-card ws-change'),e('h3',(change.projectCode||'프로젝트')+' · '+(change.customer||'고객사 미입력')),e('p',changeRecordedText(change)));for(const item of change.items||[])card.append(append(e('div',undefined,'ws-change-row'),e('strong',item.field),e('span',displayValue(item.before)+' → '+displayValue(item.after))));
   if(!viewing()&&change.id){
    const remove=btn('이력 삭제',()=>removeSalesChange(change,d,remove));
    card.append(remove);
@@ -958,7 +959,7 @@ function dashboard(){
   const top=append(e('div',undefined,'ws-top'),e('h2','특이사항 및 변동사항'),btn('전체 변동 이력',()=>changeHistoryDialog(changes)));
   const list=e('div',undefined,'ws-change-list');
   for(const change of changes.slice(0,6)){
-   const card=append(e('section',undefined,'ws-card ws-change'),append(e('div',undefined,'ws-change-head'),e('strong',(change.projectCode||'프로젝트')+' · '+(change.customer||'고객사 미입력')),e('time',changedAtText(change.changedAt))));
+   const card=append(e('section',undefined,'ws-card ws-change'),append(e('div',undefined,'ws-change-head'),e('strong',(change.projectCode||'프로젝트')+' · '+(change.customer||'고객사 미입력')),e('time',changeRecordedText(change))));
    for(const item of change.items||[])card.append(append(e('div',undefined,'ws-change-row'),e('strong',item.field),e('span',displayValue(item.before)+' → '+displayValue(item.after))));list.append(card)
   }
   if(!changes.length)list.append(empty('기록된 수주 변동사항이 없습니다.'));
@@ -1067,8 +1068,10 @@ function projectPage(){
   for(const p of matches){
    const detail=btn('정보 수정 / 제품 추가',()=>projectDialog(p));
    const issue=sharedIssues?.get(p.id);
-   const actions=requestActions||issue?append(e('div',undefined,'ws-actions'),detail):detail;
+   const canChangeDue=representativeCanChangeDue(p);
+   const actions=requestActions||issue||canChangeDue?append(e('div',undefined,'ws-actions'),detail):detail;
    if(issue)actions.prepend(btn('생산요청서 보기',()=>quoteWorkflow.openSharedProductionRequest(p,issue)));
+   if(canChangeDue)actions.prepend(btn('납기일 수정',()=>representativeDueDialog(p)));
    requestActions?.set(p.id,actions);
    const children=p.children.filter(c=>searching||p.cancelled||completed(c)===history);
    results.append(projectCard(p,children,actions,searching));
@@ -1082,6 +1085,55 @@ function projectPage(){
 function projectNumberKey(value){
  const match=/^p?(\d+)(?:-(\d+))?$/i.exec(value);
  return match?match.slice(1).filter(Boolean).map(number=>number.replace(/^0+(?=\d)/,'')).join('-'):'';
+}
+function representativeCanChangeDue(p){
+ return representative()&&Boolean(p?.id)&&!p.cancelled&&!isHeld(p)&&
+  (Object.hasOwn(db.productionRequests||{},p.id)||p.children.some(c=>validDate(c.dates?.request)));
+}
+function representativeDueDialog(p){
+ if(!representativeCanChangeDue(p))return;
+ const d=dialog('납기일 수정');
+ const fields=e('div',undefined,'ws-grid');
+ const date=input(fields,'새 납기일',validDate(p.due)?p.due:'','date',{required:true});
+ const planned=input(fields,'납기 예정',p.planned===true,'checkbox');
+ const feedback=e('p',undefined,'qt-status');feedback.setAttribute('role','status');
+ let saving=false,finished=false,attempt=null;
+ const close=btn('닫기',()=>d.close());
+ const reload=btn('최신 납기일 불러오기',async()=>{
+  reload.disabled=true;
+  try{
+   await load();
+   const latest=db.projects.find(project=>project.id===p.id);
+   if(representativeCanChangeDue(latest))representativeDueDialog(latest);
+   else feedback.textContent='현재 프로젝트의 납기일 수정 상태를 확인해 주세요.';
+  }finally{reload.disabled=false;}
+ });reload.hidden=true;
+ const save=btn('납기일 저장',async()=>{
+  if(saving||finished)return;
+  if(!validDate(date.value)){feedback.textContent='납기일을 선택해 주세요.';date.focus();return;}
+  if(!attempt||attempt.p_due!==date.value||attempt.p_planned!==planned.checked){
+   attempt={p_project_id:p.id,p_expected_due:p.due||'',p_expected_due_note:p.dueText||'',
+    p_expected_planned:p.planned===true,p_due:date.value,p_planned:planned.checked,p_operation:crypto.randomUUID()};
+  }
+  saving=save.disabled=close.disabled=date.disabled=planned.disabled=true;
+  feedback.textContent='납기일 저장 중…';
+  try{
+   await token();
+   const result=await request('/rest/v1/rpc/workmemo_change_project_due',attempt);
+   if(result.result==='saved'||result.result==='unchanged'){
+    finished=true;
+    feedback.textContent=result.result==='saved'?'납기일을 반영했어요.':'현재 납기일과 같아요.';
+    if(result.result==='saved')await load();
+   }else if(['conflict','not_issued','unavailable'].includes(result.result)){
+    finished=true;reload.hidden=false;
+    feedback.textContent=result.result==='conflict'?'프로젝트의 납기 정보가 바뀌었어요. 최신 납기일을 불러와 주세요.':'생산요청서 발행 상태를 다시 확인해 주세요.';
+   }else feedback.textContent='입력한 납기일을 확인해 주세요.';
+  }catch{feedback.textContent='저장 여부를 확인하지 못했어요. 다시 눌러 확인해 주세요.';}
+  finally{saving=close.disabled=false;save.disabled=date.disabled=planned.disabled=finished;}
+ },'primary');
+ d.addEventListener('cancel',event=>{if(saving)event.preventDefault();});
+ d.append(e('p',p.code+' · '+projectCustomerLabel(p)),e('p','현재 납기 · '+formatDate(p)+(p.planned?' (예정)':'')),
+  fields,append(e('div',undefined,'ws-actions'),save,reload,close),feedback);
 }
 function projectMatches(p,terms){
  const codes=[p.code,...p.children.map(c=>childLabel(p,c))].map(projectNumberKey);
@@ -1316,6 +1368,9 @@ function projectDialog(existing){
   }
   return saveDB(next)
  })
+ if(representativeCanChangeDue(existing)){
+  d.firstElementChild.after(append(e('div',undefined,'ws-actions'),btn('납기일 수정',()=>representativeDueDialog(p),'primary')));
+ }
 }
 function stageDialog(p,c,k){if(viewing())return projectDialog(p);
  if(k==='purchase')return;

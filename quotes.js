@@ -87,7 +87,9 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
  const orderBadge=(state,suffix='')=>e('span',label(orderStatuses,state)+suffix,'qt-order-badge qt-order-'+state);
  const taskBadge=(state,text)=>e('span',text,'qt-task qt-task-'+state);
  const alerts=window.createQuoteAlerts({panel,e,append,btn,dialog,status,canCall,allowed,representative,changedAtText,taskBadge,
-  openQuote:row=>quoteDocument(row.quote_id,row.location_id,0,row)});
+  openQuote:row=>row.kind==='delivery_due_changed'&&row.location_id
+   ?productionRequests.open(row.quote_id,row.location_id,{fromProject:true,fromAlert:true})
+   :quoteDocument(row.quote_id,row.location_id,0,row)});
  const productionRequests=window.createProductionRequests({e,append,btn,dialog,input,whitePaintChoice,status,canCall,allowed,office,changedAtText,
   fromQuote:productionFromQuote,quoteDocument,references:referenceSection,onSaved:action=>{
    if(action==='complete')reloadProjects();

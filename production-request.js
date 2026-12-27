@@ -313,14 +313,14 @@ window.createProductionRequests=function createProductionRequests(ui){
   return (await Promise.all(batches)).flat();
  }
 
- async function open(id,locationId,{confirmedProjectNo='',fromProject=false}={}){
+ async function open(id,locationId,{confirmedProjectNo='',fromProject=false,fromAlert=false}={}){
   if(!allowed())return;
   const d=dialog(fromProject?'생산요청서':'생산요청서 초안');d.classList.add('qt-dialog','pr-dialog');
   const heading=d.firstElementChild,root=e('div'),message=status('생산요청서를 불러오는 중…');
   const back=()=>quoteDocument(id,locationId);
   const params=target(id,locationId);
-  const retry=btn('다시 불러오기',()=>open(id,locationId,{confirmedProjectNo,fromProject}));retry.hidden=true;
-  const backButton=btn('수주요청서로 돌아가기',back),closeButton=btn(fromProject?'프로젝트로 돌아가기':'닫기',()=>d.close());
+  const retry=btn('다시 불러오기',()=>open(id,locationId,{confirmedProjectNo,fromProject,fromAlert}));retry.hidden=true;
+  const backButton=btn('수주요청서로 돌아가기',back),closeButton=btn(fromProject&&!fromAlert?'프로젝트로 돌아가기':'닫기',()=>d.close());
   d.append(root,message,append(e('div',undefined,'ws-actions'),retry,...(fromProject?[]:[backButton]),closeButton));
   if(confirmedProjectNo)root.append(e('p','발주 확정 완료 · '+confirmedProjectNo,'qt-order-badge qt-order-confirmed qt-confirm-receipt'));
   let order,doc,initialBody,edits,issued=null,saving=false;
@@ -336,7 +336,8 @@ window.createProductionRequests=function createProductionRequests(ui){
    if(!record?.snapshot||(fromProject&&!saved?.body))throw Error('Production request unavailable');
    order=record;doc=saved;initialBody=fromQuote(order);message.textContent='';
    view();
-  }catch{if(active(d)){message.textContent='생산요청서를 불러오지 못했어요.';retry.hidden=false;}}
+   return true;
+  }catch{if(active(d)){message.textContent='생산요청서를 불러오지 못했어요.';retry.hidden=false;}return false;}
 
   function currentBody(){
    const body=doc?.body||initialBody;

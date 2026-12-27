@@ -156,10 +156,10 @@ pw.onkeydown=e=>{if(e.key==='Enter')login.click()}
 logout.onclick=async()=>{if(session){try{await fetch(base+'/auth/v1/logout?scope=local',{method:'POST',headers:{apikey:api,Authorization:'Bearer '+session.access_token},signal:AbortSignal.timeout(5000)})}catch{}}session=null;location.reload()}
 </script>
 <script src="quote-regions.js?v=quote-check-1"></script>
-<script src="quote-alerts.js?v=order-intake-labels-1"></script>
+<script src="quote-alerts.js?v=representative-due-1"></script>
 <script src="production-request-word.js?v=production-paper-layout-1"></script>
-<script src="production-request.js?v=published-request-date-1"></script>
-<script src="quotes.js?v=quote-archives-1"></script>
-<script src="workspace.js?v=published-request-date-1"></script>
+<script src="production-request.js?v=representative-due-1"></script>
+<script src="quotes.js?v=representative-due-1"></script>
+<script src="workspace.js?v=representative-due-1"></script>
 </body>
 </html>
