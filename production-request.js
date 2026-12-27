@@ -92,7 +92,7 @@ window.createProductionRequests=function createProductionRequests(ui){
   const conditions=conditionRows(body,airShowers);
   const note=[body.note,!airShowers.length&&body.power_note?'전원 비고 '+body.power_note:''].filter(Boolean).join('\n');
   const rows=[
-   [cell('생산 / 설치 요청서',20,'title','center'),head(shared?'발행일':'요청날짜',4),rowLabel(body.request_date,12)],
+   [cell('생산 / 설치 요청서',20,'title','center'),head('요청날짜',4),rowLabel(body.request_date,12)],
    [cell(together(quoteNumber?'수주번호 '+quoteNumber:'','프로젝트번호 '+order.project_no,revision(edition)+(draft?' · 초안':'')),20,'reference','center'),head('영업담당',4),rowLabel(body.salesperson,12)],
    [head('현장 담당 연락처',columns)],
    [head('업체명',12),head('현장 담당자',12),head('TEL',12)],
@@ -293,14 +293,12 @@ window.createProductionRequests=function createProductionRequests(ui){
 
  function openSharedProject(project,issue){
   const d=dialog('현장용 생산요청서');d.classList.add('qt-dialog','pr-dialog');
-  const date=Date.parse(issue.changedAt);
-  const issuedDate=Number.isFinite(date)?new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'}).format(date):'';
-  const body={request_date:issuedDate,company_name:project.customer,contact_name:project.contact,contact_phone:project.phone,
+  const body={request_date:issue.requestDate,company_name:project.customer,contact_name:project.contact,contact_phone:project.phone,
    address:project.address,due:project.due,due_planned:project.planned,due_note:project.dueText,note:project.note,
    items:project.children.map(sharedItem)};
   const rows=sheetRows(body,{project_no:project.code},issue.edition,false,{shared:true});
   d.append(append(e('div',undefined,'pr-document-status'),e('span','보완 완료','qt-order-badge qt-order-confirmed'),
-   e('span','프로젝트 상세 정보 기준','qt-doc-ref')),append(e('div',undefined,'pr-preview'),paper(rows)),
+   e('span','품목·사양은 프로젝트 상세 정보 기준','qt-doc-ref')),append(e('div',undefined,'pr-preview'),paper(rows)),
    btn('프로젝트로 돌아가기',()=>d.close()));
  }
 

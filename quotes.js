@@ -25,7 +25,9 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
  const cityOnly=new Set(['서울특별시','부산광역시','대구광역시','인천광역시','대전광역시','울산광역시','세종특별자치시']);
  const kinds=[['air_shower','에어샤워기'],['hepa_box','해파박스'],['bfu','BFU'],['pass_box','패스박스'],['other','기타']];
  const phase=[['single','단상'],['three','삼상']];
- const voltage=[['220','220V'],['380','380V']];
+ const domesticVoltages=[['220','220V'],['380','380V']];
+ const exportOnlyVoltages=[['440','440V'],['480','480V']];
+ const exportVoltages=[...domesticVoltages,...exportOnlyVoltages];
  const frequency=[['50','50Hz'],['60','60Hz']];
  const deliveryScopes=[['domestic','국내'],['overseas','해외·수출']];
  const defaultRatings={domestic:{voltage:'380',frequency:'60'},overseas:{voltage:'',frequency:''}};
@@ -70,7 +72,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
  const installText=x=>label(installation,x);
  const hasFilterOptions=kind=>kind==='hepa_box'||kind==='bfu';
  const isSteelMesh=value=>['steel','스틸'].includes(clean(value).toLowerCase());
- const electricalText=x=>[label(phase,x.phase),label(voltage,x.voltage),label(frequency,x.frequency)].filter(Boolean).join(' · ');
+ const electricalText=x=>[label(phase,x.phase),label(exportVoltages,x.voltage),label(frequency,x.frequency)].filter(Boolean).join(' · ');
  const isOverseas=p=>p.delivery_scope==='overseas';
  const addressText=p=>isOverseas(p)?'':[p.province,p.city].filter(Boolean).join(' ');
  const placeDescription=p=>clean(p.site_name)||addressText(p)||(isOverseas(p)?'해외·수출':'');
@@ -359,9 +361,10 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
   custom.hidden=selection.value!=='custom';
   parent.append(custom);
  }
- function electricalFields(parent,model,{empty='미확인',blankRatings=false}={}){
+ function electricalFields(parent,model,{empty='미확인',blankRatings=false,overseas=false}={}){
+  const voltages=overseas?exportVoltages:domesticVoltages;
   const grid=e('div',undefined,'qt-quick-grid');
-  for(const [title,key,choices] of [['전기 상','phase',phase],['전압','voltage',voltage],['주파수','frequency',frequency]])
+  for(const [title,key,choices] of [['전기 상','phase',phase],['전압','voltage',voltages],['주파수','frequency',frequency]])
    quickChoice(grid,title,model,key,choices,{empty,selectEmpty:!blankRatings||key==='phase'});
   parent.append(grid);
  }
@@ -485,7 +488,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
   return picker;
  }
 
- function itemInputs(container,item,photos,redraw){
+ function itemInputs(container,item,photos,redraw,overseas){
   const standard=Boolean(item.standard_model);
   const modelFields=Array.isArray(item.standard_model?.fields)?new Set(item.standard_model.fields):null;
   const fromModel=key=>standard&&(modelFields?modelFields.has(key):Boolean(clean(item.detail[key])));
@@ -591,17 +594,17 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
   productSpecific();colorField();
 
   const separate=disclosure('이 품목의 전원 조건 별도 지정',Boolean(item.override.phase||item.override.voltage||item.override.frequency));
-  electricalFields(separate,item.override,{empty:'장소 조건대로'});
+  electricalFields(separate,item.override,{empty:'장소 조건대로',overseas});
   container.replaceChildren(main,photos,...(standard?[separate,additional,extra]:[extra,separate]));
   updateSummary();
  }
 
- function itemFields(parent,item,index,remove,photos,loadModels){
+ function itemFields(parent,item,index,remove,photos,loadModels,overseas){
   const card=e('section',undefined,'qt-item'),fields=e('div');
   const heading=e('h4',itemNumber(index));
   heading.id='quote-item-'+item.id;
   card.setAttribute('aria-labelledby',heading.id);
-  const draw=()=>itemInputs(fields,item,photos,draw);
+  const draw=()=>itemInputs(fields,item,photos,draw,overseas);
   const picker=standardModelPicker(loadModels,model=>{
    const detail=item.kind===model.kind?item.detail:{};
    const name=model.kind==='air_shower'?withoutAirModelCode(model.name):model.name;
@@ -624,13 +627,28 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
   if(remove)heading.append(btn('장소 제거',remove,'qt-plain'));
   const scopeChoice={value:place.delivery_scope||''};
   const delivery=e('div'),siteGroup=e('div',undefined,'qt-intake-site');
-  const ratings=powerByPlace.get(place)||new Map();
-  powerByPlace.set(place,ratings);
+  const power=powerByPlace.get(place)||{ratings:new Map(),exportItemVoltages:new Map()};
+  powerByPlace.set(place,power);
+  const {ratings,exportItemVoltages}=power;
   quickChoice(delivery,'납품 구분',scopeChoice,'value',deliveryScopes,{empty:null,change:scope=>{
    ratings.set(place.delivery_scope||'domestic',{voltage:place.voltage||'',frequency:place.frequency||''});
    place.delivery_scope=scope;
    Object.assign(place,ratings.get(scope)||defaultRatings[scope]);
+   if(isOverseas(place)){
+    for(const item of place.items){
+     if(!item.override.voltage&&exportItemVoltages.has(item.id))item.override.voltage=exportItemVoltages.get(item.id);
+    }
+    exportItemVoltages.clear();
+   }else{
+    for(const item of place.items){
+     if(exportOnlyVoltages.some(([value])=>value===item.override.voltage)){
+      exportItemVoltages.set(item.id,item.override.voltage);
+      delete item.override.voltage;
+     }
+    }
+   }
    updatePlaceFields();
+   drawItems();
    conditions.open=true;
   }});
   const site=textField(siteGroup,'현장명',place,'site_name');
@@ -661,7 +679,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
    addressGrid.hidden=overseas;
    address.firstElementChild.textContent=overseas?'현장 연락처·비고':'주소·현장 연락처·비고';
    electrical.replaceChildren();
-   electricalFields(electrical,place,{blankRatings:overseas});
+   electricalFields(electrical,place,{blankRatings:overseas,overseas});
   }
   conditions.append(electrical);
   updatePlaceFields();
@@ -670,7 +688,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
    items.replaceChildren();
    for(const [itemIndex,item] of place.items.entries())itemFields(items,item,itemIndex,()=>{
     if(place.items.length>1){place.items=place.items.filter(x=>x!==item);drawItems();}
-   },photoEditor(quoteId,place.id,item,stagedPhotos),loadModels);
+   },photoEditor(quoteId,place.id,item,stagedPhotos),loadModels,isOverseas(place));
    if(place.items.length===1){
     const removeOnly=items.querySelector('.qt-item .qt-plain');
     if(removeOnly)removeOnly.hidden=true;
@@ -1889,8 +1907,8 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
   tools.setAttribute('role','group');
   tools.setAttribute('aria-label','종이 체크리스트');
   for(const [title,href] of [
-   ['PDF 열기','./forms/quote-intake-checklist.pdf?v=order-intake-labels-1'],
-   ['인쇄','./forms/quote-intake-print.html?print=1&v=order-intake-labels-1']
+   ['PDF 열기','./forms/quote-intake-checklist.pdf?v=export-voltage-1'],
+   ['인쇄','./forms/quote-intake-print.html?print=1&v=export-voltage-1']
   ]){
    const link=e('a',title);
    link.href=href;

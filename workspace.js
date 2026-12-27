@@ -794,7 +794,9 @@ async function load({background=false}={}){
  const processChanged=processSaving?false:await readProcessState();
  if(background&&popup){redraw=false;return}
  if((['dashboard','projects','field','factory'].includes(page))&&revision===rows[0].rev&&!processChanged){redraw=false;return}
- db=shared?{...blank(),projects:rows[0].payload.projects,events:rows[0].payload.events,changes:rows[0].payload.changes||[]}:rows[0].payload;revision=rows[0].rev;
+ const {payload,rev}=rows[0];
+ const {projects,events,changes=[],productionRequests={}}=payload;
+ db=shared?{...blank(),projects,events,changes,productionRequests}:payload;revision=rev;
  }catch(err){
   if(background&&revision){redraw=false;return}
   if(shared){db=blank();popup?.close()}
@@ -1039,7 +1041,7 @@ function projectPage(){
  const results=e('div');
  panel.append(results);
  const projects=sorted(db.projects);
- const sharedIssues=quoteWorkflow&&factoryMode()?sharedProductionIssues(db.changes):null;
+ const sharedIssues=quoteWorkflow&&factoryMode()?new Map(Object.entries(db.productionRequests||{})):null;
  let linkTimer;
  search.oninput=()=>{projectQuery=search.value;showProjects()};
  showProjects();
@@ -1112,18 +1114,6 @@ function projectCard(p,children,actions,searching){
   toggle.setAttribute('aria-expanded',String(expanded));
   toggle.textContent=expanded?'공정 상세 접기':'공정 상세 펼치기';
  }
-}
-function sharedProductionIssues(changes){
- const issues=new Map();
- for(const change of changes||[]){
-  for(const item of change.items||[]){
-   const initial=item.field==='새 프로젝트 등록'&&item.after==='Rev 01 · 보완 완료';
-   const revision=item.field==='생산요청서 개정'?/^Rev 01-(\d+)$/.exec(item.after)?.[1]:undefined;
-   const edition=initial?1:revision?Number(revision)+1:0;
-   if(edition>(issues.get(change.projectId)?.edition||0))issues.set(change.projectId,{edition,changedAt:change.changedAt});
-  }
- }
- return issues;
 }
 async function linkProductionRequests(actions,feedback){
  feedback.hidden=true;
