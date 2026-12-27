@@ -16,7 +16,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
  const photoTypes={'image/jpeg':'jpg','image/png':'png','image/webp':'webp','image/avif':'avif','image/heic':'heic','image/heif':'heif'};
  const drawingSourceTypes={...Object.fromEntries(Object.entries(photoTypes).map(([type,ext])=>[ext,type])),
   pdf:'application/pdf',dwg:'application/octet-stream',dxf:'application/octet-stream'};
- const orderRelation='orders:workmemo_quote_location_orders(location_id,status,project_no,rev,production:workmemo_production_requests(edition,rev,released_rev))';
+ const orderRelation='orders:workmemo_quote_location_orders(location_id,status,project_no,rev,archived_at,production:workmemo_production_requests(edition,rev,released_rev))';
  const rpc='/rest/v1/rpc/';
  const office=()=>['owner','office'].includes(role());
  const representative=()=>role()==='representative';
@@ -205,9 +205,11 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
  }
 
  function quoteQuery(){
-  const query=quotePath+'?select=id,quote_number,company_name,location_count,entry_source,received_at,workmemo_quote_summary,workmemo_quote_drawing_summary,'+orderRelation;
-  if(listFilter==='all')return query;
-  return query+',matching:workmemo_quote_location_orders!inner(status)&matching.status=eq.'+listFilter;
+  const query=quotePath+'?select=id,quote_number,company_name,location_count:workmemo_visible_quote_location_count,entry_source,received_at,workmemo_quote_summary,workmemo_quote_drawing_summary,'+orderRelation;
+  const visible='&workmemo_visible_quote_location_count=gt.0';
+  if(listFilter==='all')return query+visible;
+  return query+',matching:workmemo_quote_location_orders!inner(status)'+visible+
+   '&matching.status=eq.'+listFilter+'&matching.archived_at=is.null';
  }
 
  function dueWindowText(period){
@@ -875,15 +877,17 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
   if(!paper&&!headerLocked)fields.append(receipt);
   let activeLocation=locationId,selectLocation;
   function drawPlaces(focus=false){
-   selectLocation=locationPanels(placeList,draft.locations,(panel,place,i)=>{
+   const visibleLocations=draft.locations.filter(place=>!orders.get(place.id)?.archived_at);
+   selectLocation=locationPanels(placeList,visibleLocations,(panel,place,i)=>{
     const order=orders.get(place.id);
     if(frozen.has(place.id)){
      documentPlace(panel,place,i,order.status);
      return;
     }
-    const remove=draft.locations.length>1&&order?.status!=='held'?()=>{
+    const remove=visibleLocations.length>1&&order?.status!=='held'?()=>{
      draft.locations=draft.locations.filter(x=>x!==place);
-     activeLocation=draft.locations[Math.min(i,draft.locations.length-1)].id;
+     const remaining=visibleLocations.filter(x=>x!==place);
+     activeLocation=remaining[Math.min(i,remaining.length-1)].id;
      drawPlaces(true);
     }:null;
     placeFields(panel,place,i,remove,draft.id,stagedPhotos,powerByPlace,loadModels);
@@ -1104,7 +1108,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
   const orders=new Map((quote.orders||[]).map(order=>[order.location_id,order]));
   const targets=quote.payload.locations.map((place,index)=>({place,index,order:orders.get(place.id)})).filter(({place,order})=>{
    const state=order?.status||'pending';
-   return (confirm||!locationId||place.id===locationId)&&(filter==='all'||filter===state)&&availableDecisions[state].includes(action);
+   return !order?.archived_at&&(confirm||!locationId||place.id===locationId)&&(filter==='all'||filter===state)&&availableDecisions[state].includes(action);
   });
   if(!targets.length){
    content.replaceChildren(status('이 상태로 변경할 수 있는 납품 장소가 없습니다.'),btn(closeLabel,goBack));
@@ -1212,6 +1216,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
  }
 
  function locationOrderActions(card,quote,place,index,order){
+  if(order?.archived_at)return;
   const state=order?.status||'pending',actions=e('div',undefined,'qt-actions ws-actions');
   if(state==='confirmed'){
    card.append(e('small','수주번호 '+quote.quote_number+' · 프로젝트번호 '+order.project_no,'qt-doc-ref'));
@@ -1559,7 +1564,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
   return history;
  }
 
- function placeDrawings(quote,place,drawings,{requests,state,reload,startRequest}){
+ function placeDrawings(quote,place,drawings,{requests,state,archived,reload,startRequest}){
   const section=append(e('section',undefined,'qt-place-drawings'),e('h4','품목별 검토·수주도면'));
   for(const [index,item] of place.items.entries()){
    const key=drawingItemKey(place.id,item.id),versions=drawings.get(key)||[],latest=versions[0];
@@ -1579,19 +1584,19 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
     const current=latest.events?.[0];
     if(current)card.append(e('small',current.actor_name+' · '+changedAtText(current.recorded_at)));
     if(current?.note&&latest.status==='changes_requested')card.append(e('p','보완 메모 · '+current.note,'qt-preline qt-drawing-memo-current'));
-    const decision=drawingDecision(latest,reload);
+    const decision=archived?null:drawingDecision(latest,reload);
     if(decision)card.append(decision);
     card.append(drawingHistory(versions));
    }else card.append(e('p','수주도면 미등록'));
-   if(office()&&requests)card.append(drawingUpload(quote,place,item,latest,currentRequest,reload));
+   if(office()&&requests&&!archived)card.append(drawingUpload(quote,place,item,latest,currentRequest,reload));
    section.append(card);
   }
   return section;
  }
 
- function requestForm(parent,quote,reload){
+ function requestForm(parent,quote,locations,reload){
   const box=e('section',undefined,'qt-request-form'),draft={target:'',field:'',details:''},where=[pair('','수주 공통')];
-  quote.payload.locations.forEach((p,pi)=>{
+  locations.forEach((p,pi)=>{
    const title=placeName(p,pi);
    where.push(pair(p.id,(pi+1)+'번 장소 · '+title));
    p.items.forEach((i,ii)=>where.push(pair(p.id+'/'+i.id,(pi+1)+'-'+(ii+1)+' · '+title+' / '+itemName(i))));
@@ -1644,22 +1649,27 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
     meta.append(e('p','최종 수정 '+changedAtText(quote.updated_at)));
    wrapper.append(meta);
    const orders=new Map((quote.orders||[]).map(order=>[order.location_id,order]));
+   const visibleLocations=quote.payload.locations.filter(place=>!orders.get(place.id)?.archived_at);
+   const archivedLocation=orders.get(locationId)?.archived_at&&quote.payload.locations.find(place=>place.id===locationId);
+   const archivedDocument=Boolean(archivedLocation)||!visibleLocations.length;
+   const locations=archivedLocation?[archivedLocation]:archivedDocument?quote.payload.locations:visibleLocations;
+   if(archivedDocument)wrapper.append(e('p','목록에서 삭제한 수주 기록','qt-doc-ref'));
    const drawings=rowsByItem(drawingRows),drawingRequests=drawingRequestRows?rowsByItem(drawingRequestRows):null;
    const locationView=e('div',undefined,'qt-places');
-   let activeLocation=locationId??quote.payload.locations[0].id;
+   let activeLocation=locationId??locations[0].id;
    const reloadDrawings=async()=>{
     if(dialogActive(d))await quoteDocument(id,activeLocation,d.scrollTop);
     if(pageRoot?.isConnected)await readList();
    };
    const startRequest=(place,item,previous)=>drawingRequestForm(quote,place,item,previous,d.scrollTop);
    wrapper.append(locationView);
-   locationPanels(locationView,quote.payload.locations,(panel,p,i)=>{
+   locationPanels(locationView,locations,(panel,p,i)=>{
     const order=orders.get(p.id),state=order?.status||'pending',card=documentPlace(panel,p,i,state);
-    if(drawingRows)card.append(placeDrawings(quote,p,drawings,{requests:drawingRequests,state,reload:reloadDrawings,startRequest}));
+    if(drawingRows)card.append(placeDrawings(quote,p,drawings,{requests:drawingRequests,state,archived:Boolean(order?.archived_at),reload:reloadDrawings,startRequest}));
     locationOrderActions(card,quote,p,i,order);
    },{initial:activeLocation,onSelect:id=>{activeLocation=id;}});
    if(!drawingRows||!drawingRequests)wrapper.append(status('도면 정보를 모두 불러오지 못했어요.'),btn('도면 다시 불러오기',reloadDrawings));
-   const activeItems=new Set(quote.payload.locations.flatMap(place=>place.items.map(item=>drawingItemKey(place.id,item.id))));
+   const activeItems=new Set(locations.flatMap(place=>place.items.map(item=>drawingItemKey(place.id,item.id))));
    const previousItems=[...drawings].filter(([key])=>!activeItems.has(key));
    if(previousItems.length){
     const previous=disclosure('이전 품목 수주도면');
@@ -1691,7 +1701,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
     if(r.response_text)card.append(append(e('div',undefined,'qt-quote-response'),e('strong','회신'),
      e('p',r.response_text,'qt-preline')));
     if(r.resolved_at)card.append(e('small','처리 일시 '+changedAtText(r.resolved_at)));
-    if(representative()&&!r.resolved_at){
+    if(representative()&&!r.resolved_at&&!archivedDocument&&!orders.get(r.location_id)?.archived_at){
      const reply=disclosure('회신·처리 완료'),answer={text:''},replyMessage=status();
      const text=textField(reply,'회신 내용 (선택)',answer,'text',{type:'textarea',maxlength:3000});
      const finish=btn('처리 완료로 표시',async()=>{
@@ -1710,9 +1720,9 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
     revisions.append(card);
    }
    wrapper.append(revisions);
-   if(office())requestForm(revisions,quote,reload);
+   if(office()&&!archivedDocument)requestForm(revisions,quote,visibleLocations,reload);
    const actions=e('div',undefined,'qt-actions ws-actions');
-   if(representative())actions.append(btn('체크리스트 수정',()=>quoteForm(quote,activeLocation),'primary'));
+   if(representative()&&!archivedDocument)actions.append(btn('체크리스트 수정',()=>quoteForm(quote,activeLocation),'primary'));
    actions.append(btn('닫기',()=>d.close()));
    wrapper.append(actions);
    message.textContent='';
@@ -1780,7 +1790,7 @@ window.createQuoteWorkflow = function createQuoteWorkflow(ui) {
     info.append(summary);
    }
    const counts={confirmed:0,held:0,discarded:0,pending:quote.location_count};
-   for(const order of quote.orders||[])if(['confirmed','held','discarded'].includes(order.status)){
+   for(const order of quote.orders||[])if(!order.archived_at&&['confirmed','held','discarded'].includes(order.status)){
     counts[order.status]++;counts.pending--;
    }
    const states=e('div',undefined,'qt-order-states');
