@@ -1276,11 +1276,13 @@ function monthCalendar(value){
 }
 function calendar(){
  const current=today().slice(0,7);
- if(!month||month>current)month=current;
- const shift=n=>{month=shiftMonth(month,n);if(month>current)month=current;render()};
+ const latestStart=shiftMonth(current,1);
+ if(!month)month=current;
+ if(month>latestStart)month=latestStart;
+ const shift=n=>{month=shiftMonth(month,n);render()};
  section('일정관리',[btn('＋ 기타 일정',()=>eventDialog(null,today()),'primary')]);
- const forward=btn('다음 ›',()=>shift(1));forward.disabled=month>=current;
- panel.append(append(e('div',undefined,'ws-actions'),btn('‹ 이전',()=>shift(-1)),forward,btn('이번 달',()=>{month=current;render()})));
+ const forward=btn('다음 ›',()=>shift(1));forward.disabled=month>=latestStart;
+ panel.append(append(e('div',undefined,'ws-actions'),btn('‹ 이전',()=>shift(-1)),forward,btn('이번 달',()=>{month='';render()})));
  monthCalendar(month);
  monthCalendar(shiftMonth(month,1));
  panel.append(e('h2','납기일 미정'),...db.projects.filter(p=>active(p)&&!isHeld(p)&&!validDate(p.due)).map(p=>btn(p.code+deliveryRegionTag(p.address)+' · '+p.customer+' · '+formatDate(p),()=>projectDialog(p))))
