@@ -74,12 +74,25 @@ const purchaseCategories=[['glass','유리'],['motor','모터'],['filter','필�
 const optionalPurchaseCategories=['gauge','mesh','damper'];
 const pistolMotorName='권총형 모터';
 const pistolMotorVoltages=['220','380'];
+const pistolMotorPhases=new Map([['single','단상'],['three','삼상']]);
 const pistolMotorFrequencies=['50','60'];
 const pistolMotorModels=new Map([['1','17D'],['2','24D']]);
-function pistolMotorSpec(voltage,frequency,horsepower){
- const model=pistolMotorModels.get(horsepower);
- return pistolMotorVoltages.includes(voltage)&&pistolMotorFrequencies.includes(frequency)&&model
-  ?[voltage+'V',frequency+'Hz',horsepower+'마력',model].join(' · '):'';
+function pistolMotorSpec(voltage,frequency,horsepower,phase){
+ const model=pistolMotorModels.get(horsepower),phaseLabel=pistolMotorPhases.get(phase);
+ return pistolMotorVoltages.includes(voltage)&&pistolMotorFrequencies.includes(frequency)&&model&&phaseLabel
+  ?[voltage+'V',phaseLabel,frequency+'Hz',horsepower+'마력',model].join(' · '):'';
+}
+function pistolMotorRating(spec){
+ const match=/^(220|380)V · (?:(단상|삼상) · )?(50|60)Hz · ([12])마력 · (17D|24D)$/.exec(spec||'');
+ if(!match)return null;
+ const [,voltage,phaseLabel,frequency,horsepower,model]=match;
+ if(pistolMotorModels.get(horsepower)!==model)return null;
+ const phase=[...pistolMotorPhases].find(([,label])=>label===phaseLabel)?.[0]||'';
+ return {voltage,phase,frequency,horsepower};
+}
+function materialSpecLabel(material){
+ const rating=material.name===pistolMotorName?pistolMotorRating(material.spec):null;
+ return rating&&!rating.phase?material.spec+' · 상 미지정':material.spec;
 }
 function pistolMotorStockItem(materials,spec){
  return spec?materials.find(m=>m.name===pistolMotorName&&m.spec===spec&&m.unit==='EA'):undefined;
@@ -1221,10 +1234,17 @@ function whitePaintChoice(colorField){
 function controls(d,save,label='저장'){if(viewing()){d.querySelectorAll('input,textarea,select,button').forEach(x=>x.disabled=true);d.append(btn('닫기',()=>d.close()));return}const actions=e('div',undefined,'ws-actions');actions.append(btn(label,async()=>{const b=actions.firstChild;if(b.disabled)return;b.disabled=true;try{if(await save())d.close()}finally{b.disabled=false}},'primary'),btn('취소',()=>d.close()));d.append(actions)}
 function motorPurchaseFields(parent,line,catalog){
  const registered=db.materials.find(material=>material.id===line.materialId);
- const savedPreset=registered?.name===pistolMotorName&&registered.unit==='EA'
-  ?/^(220|380)V · (50|60)Hz · ([12])마력 · (17D|24D)$/.exec(registered.spec):null;
- const pistol=line.motorType==='pistol'||Boolean(savedPreset&&pistolMotorModels.get(savedPreset[3])===savedPreset[4]);
- const choices=catalog.filter(material=>!material.spec.startsWith(pistolMotorName+' · '));
+ const prefix=pistolMotorName+' · ';
+ const savedSpec=line.spec?.startsWith(prefix)?line.spec.slice(prefix.length):'';
+ const savedRating=pistolMotorRating(savedSpec)||
+  (registered?.name===pistolMotorName&&registered.unit==='EA'?pistolMotorRating(registered.spec):null);
+ const pistol=line.motorType==='pistol'||Boolean(savedRating);
+ const initial={
+  voltage:String(line.voltage||savedRating?.voltage||''),phase:line.phase??savedRating?.phase??'',
+  frequency:String(line.frequency||savedRating?.frequency||''),horsepower:String(line.horsepower||savedRating?.horsepower||'')
+ };
+ const legacyWithoutPhase=pistol&&!initial.phase&&Boolean(line.materialId&&line.spec);
+ const choices=catalog.filter(material=>!material.spec.startsWith(prefix));
  if(!pistol&&line.materialId&&!choices.some(material=>material.id===line.materialId))
   choices.push({id:line.materialId,spec:line.spec||'기존 종류',supplier:line.supplier});
  const material=input(parent,'모터 종류',pistol?'pistol':line.materialId||'','text',{choices:[
@@ -1233,27 +1253,33 @@ function motorPurchaseFields(parent,line,catalog){
  ]});
  const ratings=e('div',undefined,'ws-grid ws-motor-ratings');
  const options=(values,unit)=>[{value:'',label:'선택'},...values.map(value=>({value,label:value+unit}))];
- const voltage=input(ratings,'전압',line.voltage||savedPreset?.[1]||'','text',{choices:options(pistolMotorVoltages,'V')});
- const frequency=input(ratings,'주파수',line.frequency||savedPreset?.[2]||'','text',{choices:options(pistolMotorFrequencies,'Hz')});
- const horsepower=input(ratings,'마력',line.horsepower||savedPreset?.[3]||'','text',{choices:options([...pistolMotorModels.keys()],'마력')});
+ const voltage=input(ratings,'전압',initial.voltage,'text',{choices:options(pistolMotorVoltages,'V')});
+ const phase=input(ratings,'전기 상',initial.phase,'text',{choices:[
+  {value:'',label:legacyWithoutPhase?'상 미지정 (기존 기록)':'선택'},
+  ...[...pistolMotorPhases].map(([value,label])=>({value,label}))
+ ]});
+ const frequency=input(ratings,'주파수',initial.frequency,'text',{choices:options(pistolMotorFrequencies,'Hz')});
+ const horsepower=input(ratings,'마력',initial.horsepower,'text',{choices:options([...pistolMotorModels.keys()],'마력')});
  const model=input(ratings,'모델',pistolMotorModels.get(horsepower.value)||'');
  model.readOnly=true;
  const vendorNames=[...new Set([...db.suppliers.map(s=>s.name),...(line.supplier?[line.supplier]:[])])];
  const supplier=input(ratings,'구매처',line.supplier||'','text',{choices:[{value:'',label:'구매처 선택'},...vendorNames]});
- const getSpec=()=>pistolMotorSpec(voltage.value,frequency.value,horsepower.value);
+ const getSpec=()=>pistolMotorSpec(voltage.value,frequency.value,horsepower.value,phase.value);
  function refresh(){
   ratings.hidden=material.value!=='pistol';
   model.value=pistolMotorModels.get(horsepower.value)||'';
   const item=pistolMotorStockItem(db.materials,getSpec());
   if(!supplier.value&&item?.supplier)supplier.value=db.suppliers.find(s=>s.id===item.supplier)?.name||'';
  }
- material.onchange=voltage.onchange=frequency.onchange=horsepower.onchange=refresh;
+ material.onchange=voltage.onchange=phase.onchange=frequency.onchange=horsepower.onchange=refresh;
  parent.append(ratings);refresh();
  return ()=>{
   if(material.value==='pistol'){
+   if(legacyWithoutPhase&&!phase.value&&voltage.value===initial.voltage&&frequency.value===initial.frequency&&horsepower.value===initial.horsepower)
+    return {...line,supplier:supplier.value};
    const spec=getSpec(),item=pistolMotorStockItem(db.materials,spec);
-   return {motorType:'pistol',voltage:voltage.value,frequency:frequency.value,horsepower:horsepower.value,
-    materialId:item?.id||'',spec:spec?pistolMotorName+' · '+spec:'',supplier:supplier.value};
+   return {motorType:'pistol',voltage:voltage.value,phase:phase.value,frequency:frequency.value,horsepower:horsepower.value,
+    materialId:item?.id||'',spec:spec?prefix+spec:'',supplier:supplier.value};
   }
   const chosen=choices.find(m=>m.id===material.value);
   return {materialId:material.value,spec:chosen?.spec||'',supplier:chosen?.supplier||''};
@@ -1355,7 +1381,7 @@ function purchaseNeedDialog(existing){
   const next=clone(db);
   for(const line of details.motor){
    if(line.motorType!=='pistol'||line.materialId)continue;
-   const spec=pistolMotorSpec(line.voltage,line.frequency,line.horsepower);
+   const spec=pistolMotorSpec(line.voltage,line.frequency,line.horsepower,line.phase);
    if(!spec)continue;
    let item=pistolMotorStockItem(next.materials,spec);
    if(!item){
@@ -1738,7 +1764,7 @@ function purchasePage(){
   panel.append(append(e('div',undefined,'ws-actions'),btn('품목 추가',()=>materialDialog(),'primary'),btn('Excel용 CSV',()=>{
    csv('품목재고-'+today()+'.csv',['품목','규격','단위','공급처','실측재고','실측일','전산 현재고(추정)','납품 후 예상 잔량','입고예정수량','자동입고 누계(추정)','실제입고 누계','자동입고 기준(일)'],db.materials.map(m=>{
     const item=projection.items.get(m.id);
-    return [m.name,m.spec,m.unit,supplierName(m),m.stock,m.stockDate,item?.current,item?.remaining,pendingText(materialLines(m)),materialReceipt(m,'assumed'),materialReceipt(m,'confirmed'),AUTO_RECEIPT_DAYS];
+    return [m.name,materialSpecLabel(m),m.unit,supplierName(m),m.stock,m.stockDate,item?.current,item?.remaining,pendingText(materialLines(m)),materialReceipt(m,'assumed'),materialReceipt(m,'confirmed'),AUTO_RECEIPT_DAYS];
    }));
   })));
   row('EA 단위 모터·필터의 전산 현재고는 실측 이후 실제 입고와 출고 완료분으로 계산합니다. 납품 후 예상 잔량은 여기에 실측 이후 발주한 입고 미확인분을 더하고, 생산요청서가 완료된 미출고 확정건의 필요수량을 뺍니다.');
@@ -1754,7 +1780,7 @@ function purchasePage(){
    const item=projection.items.get(m.id);
    const actions=append(e('div',undefined,'ws-actions'),btn('수정',()=>materialDialog(m)));
    if(item?.hasCount)actions.append(btn('계산 근거',()=>inventoryProjectionDetails(item)));
-   return [purchaseRowTitle(m.name,actions),m.spec,inventoryProjectionCell(item,'current'),inventoryProjectionCell(item,'remaining'),m.unit,supplierName(m),moneyless(m.reference,m.unit),moneyless(m.stock,m.unit),m.stockDate||'미확인',pendingCell(materialLines(m)),materialReceipt(m,'assumed'),materialReceipt(m,'confirmed')];
+   return [purchaseRowTitle(m.name,actions),materialSpecLabel(m),inventoryProjectionCell(item,'current'),inventoryProjectionCell(item,'remaining'),m.unit,supplierName(m),moneyless(m.reference,m.unit),moneyless(m.stock,m.unit),m.stockDate||'미확인',pendingCell(materialLines(m)),materialReceipt(m,'assumed'),materialReceipt(m,'confirmed')];
   })):empty('품목을 먼저 등록하세요.'));
  }else{
   panel.append(btn('공급처 추가',()=>supplierDialog(),'primary'));
@@ -1813,7 +1839,7 @@ function reviewDialog(){
  function addLine(){
   if(!db.materials.length){alert('품목·재고 메뉴에서 품목을 등록한 후 검토하세요.');return}
   const card=e('div',undefined,'ws-child'),g=e('div',undefined,'ws-grid');card.append(g);
-  const mat=input(g,'품목','', 'text',{choices:[{label:'선택',value:''},...db.materials.map(m=>({label:m.name+' '+m.spec+' ['+m.unit+']',value:m.id}))]}),need=input(g,'총 필요수량','','number',{min:0,step:'any'}),stock=input(g,'이번 실측 재고','','number',{min:0,step:'any'}),verified=input(g,'확인된 미입고량 (없으면 0)','','number',{min:0,step:'any'}),order=input(g,'실제 발주량 (미발주 시 공란)','','number',{min:0,step:'any'}),orderDate=input(g,'실제 발주일','','date'),eta=input(g,'자동 입고 예정일 (발주 + 10일)','','date'),short=e('p','부족량: 확인 필요','ws-danger');
+  const mat=input(g,'품목','', 'text',{choices:[{label:'선택',value:''},...db.materials.map(m=>({label:m.name+' '+materialSpecLabel(m)+' ['+m.unit+']',value:m.id}))]}),need=input(g,'총 필요수량','','number',{min:0,step:'any'}),stock=input(g,'이번 실측 재고','','number',{min:0,step:'any'}),verified=input(g,'확인된 미입고량 (없으면 0)','','number',{min:0,step:'any'}),order=input(g,'실제 발주량 (미발주 시 공란)','','number',{min:0,step:'any'}),orderDate=input(g,'실제 발주일','','date'),eta=input(g,'자동 입고 예정일 (발주 + 10일)','','date'),short=e('p','부족량: 확인 필요','ws-danger');
   function update(){const a=qty(need.value),b=qty(stock.value),c=qty(verified.value),m=db.materials.find(x=>x.id===mat.value);short.textContent='부족량: '+(a!==null&&b!==null&&numeric(a)&&numeric(b)&& (c===null||numeric(c))?calcShortage(a,b,c)+' '+(m?.unit||'')+(c===null?' (미입고 미확인분 미반영)':''):'확인 필요');eta.value=autoReceiptDate(orderDate.value)}
   eta.readOnly=true;[need,stock,verified,orderDate,mat].forEach(x=>x.oninput=update);
   const pendingHint=e('p','');g.append(pendingHint);mat.addEventListener('change',()=>{const m=db.materials.find(x=>x.id===mat.value);pendingHint.textContent=m?'현재 발주 이력상 입고예정: '+pendingText(materialLines(m))+' (실측·단위 확인 후 미입고량 입력)':''});const item={mat,need,stock,verified,order,orderDate,eta};entries.push(item);card.append(short,btn('품목행 제거',()=>{entries.splice(entries.indexOf(item),1);card.remove()}));linebox.append(card)
@@ -1824,7 +1850,7 @@ function reviewDialog(){
   if(!validDate(date.value)||date.value>today()||!targets.length||(!entries.length&&!noNeed.checked)||(entries.length&&noNeed.checked)){alert('검토 날짜, 대상 프로젝트와 품목 또는 필요품 없음 여부를 확인하세요.');return false}
   const lines=[];for(const x of entries){const m=db.materials.find(m=>m.id===x.mat.value),required=qty(x.need.value),stock=qty(x.stock.value),verified=qty(x.verified.value),ordered=qty(x.order.value);
    if(!m||required===null||!numeric(required)||[stock,verified,ordered].some(v=>v!==null&&!numeric(v))||ordered>0&&(!validDate(x.orderDate.value)||x.orderDate.value>today())||x.orderDate.value&&(!ordered||!validDate(x.orderDate.value))||x.eta.value&&(!x.orderDate.value||!validDate(x.eta.value)||x.eta.value<x.orderDate.value)||lines.some(l=>l.material===m.id)){alert('품목 중복, 수량, 실제 발주일 또는 예정 입고일을 확인하세요.');return false}
-   lines.push({material:m.id,label:m.name+' '+m.spec,unit:m.unit,required,stock,verified,shortage:calcShortage(required,stock,verified),ordered,orderDate:x.orderDate.value,eta:x.eta.value})
+   lines.push({material:m.id,label:m.name+' '+materialSpecLabel(m),unit:m.unit,required,stock,verified,shortage:calcShortage(required,stock,verified),ordered,orderDate:x.orderDate.value,eta:x.eta.value})
   }
   if(lines.some(l=>l.shortage===null)){alert('실측재고가 확인되지 않았습니다. 이번 검토에서 실측 수량을 입력해주세요. 미입고 여부는 모르면 공란으로 남겨도 됩니다.');return false}
   const next=clone(db);next.reviews.push({id:crypto.randomUUID(),date:date.value,projects:targets.map(p=>({id:p.id,code:p.code,customer:p.customer,due:formatDate(p),fingerprint:fingerprint(p),products:p.children.filter(c=>!c.dates.ship).map(c=>({product:c.product,spec:c.spec,qty:c.qty}))})),lines,note:notes.value.trim()});
