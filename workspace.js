@@ -275,12 +275,13 @@ function categoryMatches(p,key,record){
 }
 function controlReportBasis(p){
  return {customer:p.customer||'',due:p.due||'',dueText:p.dueText||'',planned:Boolean(p.planned),
-  products:purchaseProducts(p),controlCount:categoryCount(p,'control')};
+  products:purchaseProducts(p),controlCount:categoryCount(p,'control'),motorCount:categoryCount(p,'motor'),motorLines:purchaseDetails(p,'motor').map(l=>[l.materialId||'',l.spec||'',l.qty??null])};
 }
 function controlReportMatches(p,record){
  if(record?.action!=='control_report'||!record.reportBasis)return false;
  const saved=record.reportBasis,current=controlReportBasis(p);
- return ['customer','due','dueText','planned','controlCount'].every(key=>saved[key]===current[key])&&JSON.stringify(saved.products)===JSON.stringify(current.products);
+ return ['customer','due','dueText','planned','controlCount'].every(key=>saved[key]===current[key])&&JSON.stringify(saved.products)===JSON.stringify(current.products)&&
+  (saved.motorCount===undefined||saved.motorCount===current.motorCount)&&(saved.motorLines===undefined||JSON.stringify(saved.motorLines)===JSON.stringify(current.motorLines));
 }
 function controlReportStatus(p){
  if(categoryCount(p,'control')===0)return 'none';
@@ -354,10 +355,10 @@ function finishPurchaseStages(p,date){
  if(allCategoriesDone(p))for(const c of p.children)if(!c.dates.ship&&!c.dates.purchase)c.dates.purchase=date;
  return p;
 }
-function recordControlReport(p,at,date,by='계정 미확인'){
+function recordControlReport(p,at,date,by='계정 미확인',reportMemo=''){
  const saved=clone(p);
  const count=categoryCount(p,'control');
- const record={id:crypto.randomUUID(),category:'control',action:'control_report',completedAt:at,reportedAt:at,reportedBy:by,reportedCount:count,
+ const record={id:crypto.randomUUID(),category:'control',action:'control_report',completedAt:at,reportedAt:at,reportedDate:date,reportedBy:by,reportedCount:count,reportMemo:String(reportMemo||'').trim(),
   counts:{control:count},products:purchaseProducts(p),reportBasis:controlReportBasis(p)};
  if(legacyPurchaseComplete(p))record.legacyBasePurchase=true;
  (saved.purchaseCompletions??=[]).push(record);
@@ -369,8 +370,10 @@ async function completeControlReports(ids){
  if(!targets.length)return;
  const summary=targets.map(p=>p.code+' · '+p.customer+' · '+p.product+' × '+(p.qty??'미확인')+' · 납기 '+formatDate(p)+' · 컨트롤 '+(knownCount(categoryCount(p,'control'))?categoryCount(p,'control')+'개':'수량 미확인')).join('\n');
  if(!confirm('컨트롤 확인 및 보고완료 · '+targets.length+'건\n\n'+summary+'\n\n표시된 프로젝트를 확인하고 보고했습니까? 실제 발주나 입고는 기록되지 않습니다.'))return;
+ const memo=prompt(targets.length===1?'보고 내용 또는 비고 (선택)':'전체 보고 건 공통 비고 (선택)','');
+ if(memo===null)return;
  const at=new Date().toISOString(),date=today(),by=session?.user?.email||session?.user?.id||'계정 미확인',next=clone(db);
- updatePurchaseUnits(next,targets.map(p=>p.id),p=>recordControlReport(p,at,date,by));
+ updatePurchaseUnits(next,targets.map(p=>p.id),p=>recordControlReport(p,at,date,by,memo));
  await saveDB(next);
 }
 function recordCategoryPurchase(p,key,at,date){
@@ -421,7 +424,10 @@ function controlReportCell(p){
  const labels={none:'보고 불필요',done:'확인 및 보고완료',legacy:'기존 완료 (보고 기록 없음)',changed:'변경 · 재보고 대기',pending:'확인·보고 대기'};
  box.append(e('strong',labels[status]||'확인·보고 대기'),e('small','컨트롤 수량: '+(knownCount(count)?count+'개':'미확인')));
  const record=lastCategoryPurchase(p,'control');
- if(record?.action==='control_report')box.append(e('small',(status==='done'?'보고일시: ':'이전 보고일시: ')+changedAtText(record.reportedAt||record.completedAt)));
+ if(record?.action==='control_report'){
+  const when=record.reportedAt?changedAtText(record.reportedAt):record.reportedDate||changedAtText(record.completedAt);
+  box.append(e('small',(status==='done'?'보고: ':'이전 보고: ')+when));
+ }
  if(purchaseReady(p)&&['pending','changed'].includes(status))box.append(btn(status==='changed'?'확인 및 재보고완료':'확인 및 보고완료',()=>completeControlReports([p.id]),'primary'));
  return box;
 }
@@ -474,7 +480,7 @@ function projectPurchaseHistory(p){
   r.action==='control_report'?'컨트롤 확인 및 보고완료':r.category==='confirmation'?'전체 완료 확인':purchaseCategories.find(([key])=>key===r.category)?.[1]||'기존 전체 발주',
   r.action==='control_report'?'보고 · '+(knownCount(r.reportedCount)?r.reportedCount+'개':'수량 미확인'):knownCount(r.addedCount)?r.addedCount+'개':'—',
   ...purchaseCategories.map(([key])=>r.counts?.[key]??'—'),
-  r.action==='control_report'?'보고자: '+(r.reportedBy||'계정 미확인')+' · 실제 발주 아님':(recordedPurchaseDetails(r,r.category)||[]).map(l=>detailLabel(r.category,l)+' × '+l.qty).join(' / ')||'—'
+  r.action==='control_report'?['보고일: '+(r.reportedDate||changedAtText(r.reportedAt||r.completedAt)),'보고자: '+(r.reportedBy||'계정 미확인'),'실제 발주 아님',r.reportMemo].filter(Boolean).join(' / '):(recordedPurchaseDetails(r,r.category)||[]).map(l=>detailLabel(r.category,l)+' × '+l.qty).join(' / ')||'—'
  ]);
  d.append(e('p','실제 발주 수량 및 컨트롤 확인·보고 내역과 처리 당시 품목별 필요수량을 함께 표시합니다.'),rows.length?table(['완료 일시 (한국)','발주·보고 구분','이번 발주·보고',...purchaseCategories.map(([,label])=>label),'필요 세부 품목'],rows):empty('개별 발주 완료 기록이 없습니다.'));
  if((p.purchaseCorrections||[]).length){
@@ -2040,14 +2046,6 @@ function purchasePage(){
    return [['기본유리 (재고 사용)',basic.required+'개','—',basic.unknown+'건',basic.unconfirmed+'건','—'],ordered];
   });
   panel.append(table(['종류','총 필요수량','남은 발주수량','수량 미확인','규격 미확인',''],totalRows));
-  const controlUnits=sorted(units.filter(p=>purchaseReady(p)&&!['none','legacy'].includes(controlReportStatus(p))));
-  const controlPending=controlReportTargets(controlUnits);
-  panel.append(append(e('div',undefined,'ws-top'),e('h2','컨트롤 확인·보고 현황'),
-   ...(controlPending.length?[btn('컨트롤 전체 확인 및 보고완료 ('+controlPending.length+'건)',()=>completeControlReports(controlPending.map(p=>p.id)),'primary')]:[])));
-  row('컨트롤은 실제 발주가 아닌 사내 확인 및 보고로 기록합니다. 필요수량 미확인 상태에서도 보고 가능하며 제작완료와는 별개입니다.');
-  panel.append(controlUnits.length?table(['제품번호','고객사','품목 / 규격','제품수량','납기일','보고 상태'],controlUnits.map(p=>[
-   p.code,p.customer,p.product+(p.spec?' / '+p.spec:''),p.qty??'미확인',formatDate(p),controlReportCell(p)
-  ])):empty('확인·보고 대상이 없습니다.'));
   panel.append(e('h2','미발주 자재 상세 합계'));
   const detailTotals=new Map();
   for(const p of units.filter(purchaseReady))for(const key of detailedCategories){
