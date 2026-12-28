@@ -114,6 +114,15 @@ function meshSizes(materials=db.materials){
  }
  return [...sizes];
 }
+const meshPaintColors=[{value:'',label:'미지정'},{value:'ivory',label:'아이보리'},{value:'white',label:'화이트'},{value:'custom',label:'지정 색상'},{value:'none',label:'도장 없음'}];
+function meshPurchaseSpec(size,material,color,customColor){
+ if(!size)return '';
+ const base=[size,material].filter(Boolean);
+ if(material!=='STEEL'||!color)return base.join(' · ');
+ if(color==='none')return [...base,'도장 없음'].join(' · ');
+ const name=color==='custom'?String(customColor||'').trim():meshPaintColors.find(c=>c.value===color)?.label;
+ return [...base,...(name?['도장색상 '+name]:[])].join(' · ');
+}
 const purchaseDetails=(p,key)=>p.purchaseDetails?.[key]||[];
 const detailLabel=(key,line)=>key==='glass'?(line.spec||'규격 미확인'):[line.supplier,line.spec].filter(Boolean).join(' · ')||'종류 미확인';
 function groupPurchaseDetails(lines){
@@ -1368,16 +1377,30 @@ function purchaseDetailEditor(parent,p,key,label){
  function addLine(line={}){
   const lineBox=e('div',undefined,'ws-child'),grid=e('div',undefined,'ws-grid');
   lineBox.append(grid);rows.append(lineBox);
-  let supplier,material,spec,meshMaterial,readMotor;
+  let supplier,material,spec,meshMaterial,meshPaint,meshCustomPaint,readMotor;
   if(key==='glass'){
    spec=input(grid,'맞춤유리 규격',line.spec||'','text',{placeholder:'예: 830 × 1765 × 5T'});
   }else if(key==='gauge'){
    spec=input(grid,'차압계 규격 / 모델',line.spec||'','text',{placeholder:'도면에 적힌 규격 또는 모델'});
    supplier=input(grid,'구매처 (선택)',line.supplier||'');
   }else if(key==='mesh'){
-   const sizes=[...new Set([...meshSizes(),...(line.meshSize?[line.meshSize]:[])])];
-   spec=input(grid,'펀칭망 종류 / 규격 (mm)',line.meshSize||'','text',{choices:[{value:'',label:'규격 선택'},...sizes]});
-   meshMaterial=input(grid,'재질 (선택)',line.meshMaterial||'','text',{choices:[{value:'',label:'미지정'},'SUS','STEEL']});
+   const [legacySize,legacyMaterial]=(line.spec||'').split(' · ');
+   const savedSize=line.meshSize||legacySize||'';
+   const savedMaterial=line.meshMaterial||(['SUS','STEEL'].includes(legacyMaterial)?legacyMaterial:'');
+   const sizes=[...new Set([...meshSizes(),...(savedSize?[savedSize]:[])])];
+   spec=input(grid,'펀칭망 종류 / 규격 (mm)',savedSize,'text',{choices:[{value:'',label:'규격 선택'},...sizes]});
+   meshMaterial=input(grid,'재질 (선택)',savedMaterial,'text',{choices:[{value:'',label:'미지정'},'SUS','STEEL']});
+   const paintGroup=e('div'),customGroup=e('div');
+   meshPaint=input(paintGroup,'펀칭망 도장색상',line.meshPaintColor||'','text',{choices:meshPaintColors});
+   meshCustomPaint=input(customGroup,'펀칭망 지정 색상',line.meshCustomColor||'','text',{placeholder:'예: RAL 9010'});
+   grid.append(paintGroup,customGroup);
+   function refreshMeshPaint(){
+    const steel=meshMaterial.value==='STEEL';
+    paintGroup.hidden=!steel;
+    customGroup.hidden=!steel||meshPaint.value!=='custom';
+   }
+   meshMaterial.onchange=meshPaint.onchange=refreshMeshPaint;
+   refreshMeshPaint();
    supplier=input(grid,'구매처 (선택)',line.supplier||'');
   }else if(key==='damper'){
    spec=input(grid,'댐퍼 규격',line.spec||'','text',{placeholder:'예: Ø200, Ø250'});
@@ -1407,7 +1430,13 @@ function purchaseDetailEditor(parent,p,key,label){
   const entry={line,quantity,read(){
    const qty=quantity.value===''?null:Number(quantity.value);
    if(key==='glass')return {spec:spec.value.trim(),qty};
-   if(key==='mesh')return {meshSize:spec.value,meshMaterial:meshMaterial.value,spec:spec.value?[spec.value,meshMaterial.value].filter(Boolean).join(' · '):'',supplier:supplier.value.trim(),qty};
+   if(key==='mesh'){
+    const steel=meshMaterial.value==='STEEL';
+    const color=steel?meshPaint.value:'',customColor=color==='custom'?meshCustomPaint.value.trim():'';
+    if(color==='custom'&&!customColor)throw Error('펀칭망 지정 색상을 입력해 주세요.');
+    return {meshSize:spec.value,meshMaterial:meshMaterial.value,meshPaintColor:color,meshCustomColor:customColor,
+     spec:meshPurchaseSpec(spec.value,meshMaterial.value,color,customColor),supplier:supplier.value.trim(),qty};
+   }
    if(key==='gauge'||key==='damper')return {spec:spec.value.trim(),supplier:supplier.value.trim(),qty};
    if(key==='motor')return {...readMotor(),qty};
    const chosen=catalog.find(x=>x.id===material.value);
@@ -1449,6 +1478,11 @@ function purchaseNeedDialog(existing){
    if(controlCount.validity.badInput||controlCount.value!==''&&!knownCount(Number(controlCount.value)))throw Error('컨트롤 수량은 0 이상의 정수로 입력하세요.');
    counts.control=controlCount.value===''?null:Number(controlCount.value);
   }catch(err){alert(err.message);return false}
+  // A recorded STEEL order without paint information cannot safely be assigned to a newly chosen color.
+  const oldMeshOrders=categoryPurchases(p,'mesh').flatMap(r=>recordedPurchaseDetails(r,'mesh')||[]);
+  if(details.mesh.some(l=>l.meshMaterial==='STEEL'&&l.meshPaintColor&&!purchaseDetails(p,'mesh').some(current=>current.spec===l.spec&&(current.supplier||'')===l.supplier)&&oldMeshOrders.some(old=>
+   old.spec===meshPurchaseSpec(l.meshSize,'STEEL','','')&&(old.supplier||'')===l.supplier
+  ))&&!confirm('색상 정보가 없는 기존 STEEL 펀칭망 발주 기록이 있습니다. 색상을 지정하면 다른 규격으로 집계될 수 있으므로 기존 발주분을 확인한 뒤 저장해 주세요. 계속하시겠습니까?'))return false;
   p.purchaseCounts=counts;p.purchaseDetails=details;
 
   const next=clone(db);
