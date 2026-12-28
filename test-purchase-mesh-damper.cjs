@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs'),crypto=require('node:crypto');
 class N{constructor(tag=''){this.tag=tag;this.children=[];this.dataset={};this.classList={add(){},toggle(){},remove(){}};this.style={};this.validity={badInput:false};this.value='';this.textContent=''}append(...n){this.children.push(...n)}querySelector(){return new N()}addEventListener(){}setAttribute(){}replaceChildren(){this.children=[]}}
 const doc={addEventListener(){},getElementById(){return new N()},createElement(tag){return new N(tag)},body:new N()};
-let src=fs.readFileSync('workspace.js','utf8').replace(/\}\)\(\);\s*$/, 'globalThis.logic={purchaseCategories,controlReportStatus,controlReportBasis,controlReportTargets,recordControlReport,purchaseUnit,updatePurchaseUnits,purchaseInputSnapshot,purchaseInputSignature,purchaseFormEdits,purchaseEditConfirmation,applyPurchaseInputEdits,glassDetailLabel,basicGlassReclassificationNeedsReview,meshSizes,meshPurchaseSpec,categoryPurchaseBalance,purchaseCategoryCell,basicGlassSummary,orderCategoryCount,categoryCount,categoryStatus,categoryDetailsReady,allCategoriesDone,recordCategoryPurchase,purchaseTotals,purchaseDetailEditor,setDB:x=>db=x};})();');
+let src=fs.readFileSync('workspace.js','utf8').replace(/\}\)\(\);\s*$/, 'globalThis.logic={purchaseCategories,compactPendingEntries,compactPurchaseRow,controlReportStatus,controlReportBasis,controlReportTargets,recordControlReport,purchaseUnit,updatePurchaseUnits,purchaseInputSnapshot,purchaseInputSignature,purchaseFormEdits,purchaseEditConfirmation,applyPurchaseInputEdits,glassDetailLabel,basicGlassReclassificationNeedsReview,meshSizes,meshPurchaseSpec,categoryPurchaseBalance,purchaseCategoryCell,basicGlassSummary,orderCategoryCount,categoryCount,categoryStatus,categoryDetailsReady,allCategoriesDone,recordCategoryPurchase,purchaseTotals,purchaseDetailEditor,setDB:x=>db=x};})();');
 const ctx={document:doc,window:{addEventListener(){}},setInterval(){},crypto:crypto.webcrypto,structuredClone,Node:N,Date,Intl,URL,console};
 vm.createContext(ctx);vm.runInContext(src,ctx);const l=ctx.logic;
 assert.equal(l.purchaseCategories.some(([k])=>k==='mesh'),true);
@@ -186,7 +186,21 @@ assert.equal(l.controlReportStatus({...reported,purchaseCounts:{...reported.purc
 assert.equal(l.controlReportStatus(legacy),'legacy');
 const direct=l.recordCategoryPurchase(controlOnly,'control','2026-12-28T06:00:00Z','2026-12-28');
 assert.equal(direct.purchaseCompletions[0].action,'control_report');assert.equal(direct.purchaseCompletions[0].addedCount,undefined);
-console.log('PASS: control reporting with unknown quantity, separate from purchasing, re-report on change and prior regressions');
+// Compact rows expose only actionable categories and current control report confirmation.
+const compactBase={...reported,code:'P013-01',customer:'테스트 고객사',due:'2027-01-05',product:'샤워링 패스박스',qty:1,children:[{...reported.children[0],dates:{request:'2026-12-21'}}],purchaseCounts:{glass:0,motor:1,filter:0,mesh:0,damper:0,gauge:0,control:null},purchaseDetails:{motor:[pistolLine],glass:[basicLine]}};
+const compact=l.recordControlReport(compactBase,'2026-12-28T07:00:00Z','2026-12-28','operator@example.test');
+const compactEntries=l.compactPendingEntries(compact);
+assert.ok(compactEntries.some(e=>e.key==='motor'&&e.text.includes('1개')));
+assert.ok(compactEntries.some(e=>e.key==='control'&&e.text==='컨트롤 보고완료'));
+assert.equal(compactEntries.some(e=>e.key==='filter'||e.key==='glass'),false);
+const compactRow=l.compactPurchaseRow(compact);
+assert.equal(compactRow.length,3);
+assert.ok(buttons(compactRow[0]).includes('수량 수정'));
+assert.ok(buttons(compactRow[2]).includes('모터 발주완료'));
+assert.equal(compactRow[2].children.some(child=>child.tag==='details'),true);
+assert.ok(l.compactPendingEntries({...compact,purchaseCounts:{...compact.purchaseCounts,motor:null}}).some(e=>e.text==='모터 수량 미확인'));
+console.log('PASS: compact 3-column purchase summary, expandable actions and previous regressions');
+
 
 
 

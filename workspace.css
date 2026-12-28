@@ -301,3 +301,45 @@ body.workspace-wide{max-width:1240px;padding:22px}
   .mfg-stage { grid-template-columns: 1fr; gap: 8px; }
   .mfg-stage-mark { display: flex; align-items: baseline; flex-wrap: wrap; gap: 3px 9px; }
 }
+
+/* Compact pending-purchase overview: 3 columns with expandable, wrapping details. */
+.ws-compact-pending{table-layout:fixed;width:100%;font-size:14px}
+.ws-compact-pending th:nth-child(1){width:31%}
+.ws-compact-pending th:nth-child(2){width:14%}
+.ws-compact-pending th:nth-child(3){width:55%}
+.ws-compact-pending td{vertical-align:top;padding:12px 10px}
+.ws-compact-project,.ws-compact-due,.ws-compact-tasks{min-width:0;overflow-wrap:anywhere}
+.ws-compact-project-head{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 8px}
+.ws-compact-project-head strong{font-size:15px;color:#233c55}
+.ws-compact-project-head span{font-weight:600}
+.ws-compact-product{margin-top:3px;color:#344b5e;font-size:14px}
+.ws-compact-project .ws-actions{gap:5px;margin:7px 0 0}
+.ws-compact-project .ws-actions button{font-size:13px;padding:6px 9px;white-space:normal}
+.ws-compact-due strong{display:block;font-variant-numeric:tabular-nums}
+.ws-compact-due .ws-pill{margin-top:5px}
+.ws-compact-status{margin:0 0 6px}
+.ws-compact-status .ws-pill{white-space:normal;font-size:12px}
+.ws-compact-chips{display:flex;flex-wrap:wrap;gap:5px}
+.ws-compact-chip{display:inline-block;max-width:100%;padding:4px 8px;border-radius:5px;font-size:13px;font-weight:600;line-height:1.35;white-space:normal;overflow-wrap:anywhere}
+.ws-compact-chip.warn{background:#fff0d8;color:#8b471c}
+.ws-compact-chip.good{background:#e1f0e7;color:#236349}
+.ws-compact-chip.neutral{background:#edf2f6;color:#42586b}
+.ws-compact-details{margin-top:7px;min-width:0}
+.ws-compact-details summary{color:#233c55;font-weight:600;font-size:13px;cursor:pointer;padding:5px 0}
+.ws-compact-extra{min-width:0;background:#f4f6f8;border:1px solid #e0e7ec;border-radius:7px;padding:9px;margin-top:5px}
+.ws-compact-extra p{margin:3px 0;overflow-wrap:anywhere}
+.ws-compact-detail-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,155px),1fr));gap:6px;margin-top:7px;min-width:0}
+.ws-compact-detail-card{background:white;border:1px solid #dce4e8;border-radius:6px;padding:8px;min-width:0;overflow-wrap:anywhere}
+.ws-compact-detail-card h3{margin:0 0 4px;font-size:13px}
+.ws-compact-detail-card small,.ws-compact-detail-card strong{display:block}
+.ws-compact-detail-card button{margin-top:5px;width:100%;white-space:normal}
+@media(max-width:700px){
+ .ws-compact-pending td{display:block;width:100%;padding:8px 0}
+ .ws-compact-pending td:before{display:none}
+ .ws-compact-pending td:nth-child(2){display:flex;align-items:center;gap:8px}
+ .ws-compact-pending td:nth-child(2):before{display:block;content:'납기일';flex:none}
+ .ws-compact-due{display:flex;align-items:center;gap:6px}
+ .ws-compact-due .ws-pill{margin-top:0}
+ .ws-compact-project .ws-actions button{padding:8px 12px;min-height:42px}
+ .ws-compact-details summary{padding:10px 0}
+}
