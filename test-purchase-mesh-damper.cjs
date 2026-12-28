@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs'),crypto=require('node:crypto');
 class N{constructor(tag=''){this.tag=tag;this.children=[];this.dataset={};this.classList={add(){},toggle(){},remove(){}};this.style={};this.validity={badInput:false};this.value='';this.textContent=''}append(...n){this.children.push(...n)}querySelector(){return new N()}addEventListener(){}setAttribute(){}replaceChildren(){this.children=[]}}
 const doc={addEventListener(){},getElementById(){return new N()},createElement(tag){return new N(tag)},body:new N()};
-let src=fs.readFileSync('workspace.js','utf8').replace(/\}\)\(\);\s*$/, 'globalThis.logic={purchaseCategories,glassDetailLabel,basicGlassReclassificationNeedsReview,meshSizes,meshPurchaseSpec,categoryPurchaseBalance,purchaseCategoryCell,basicGlassSummary,orderCategoryCount,categoryCount,categoryStatus,categoryDetailsReady,allCategoriesDone,recordCategoryPurchase,purchaseTotals,purchaseDetailEditor,setDB:x=>db=x};})();');
+let src=fs.readFileSync('workspace.js','utf8').replace(/\}\)\(\);\s*$/, 'globalThis.logic={purchaseCategories,purchaseUnit,updatePurchaseUnits,glassDetailLabel,basicGlassReclassificationNeedsReview,meshSizes,meshPurchaseSpec,categoryPurchaseBalance,purchaseCategoryCell,basicGlassSummary,orderCategoryCount,categoryCount,categoryStatus,categoryDetailsReady,allCategoriesDone,recordCategoryPurchase,purchaseTotals,purchaseDetailEditor,setDB:x=>db=x};})();');
 const ctx={document:doc,window:{addEventListener(){}},setInterval(){},crypto:crypto.webcrypto,structuredClone,Node:N,Date,Intl,URL,console};
 vm.createContext(ctx);vm.runInContext(src,ctx);const l=ctx.logic;
 assert.equal(l.purchaseCategories.some(([k])=>k==='mesh'),true);
@@ -96,5 +96,29 @@ assert.equal(l.categoryStatus(priorRecord,'glass'),'done');
 const needsBasicQty={...baseOnly,purchaseCounts:{...baseOnly.purchaseCounts,glass:null},purchaseDetails:{glass:[{...basicLine,qty:null}]}};
 assert.equal(l.categoryStatus(needsBasicQty,'glass'),'none');
 assert.equal(l.basicGlassSummary([needsBasicQty]).unknown,1);
-console.log('PASS: stock-only basic glass, custom-only order buttons and totals, legacy records and prior feature regressions');
+// Reopen precisely one category of a legacy completed project without reopening others.
+const legacyChild={id:'P005-03',seq:3,product:'테스트',qty:1,dates:{request:'2026-12-16',purchase:'2026-12-17'},purchaseCounts:{motor:6,filter:6,glass:null},purchaseDetails:{glass:[{glassType:'custom',spec:'',qty:null}]},purchaseReopenedCategories:['glass'],purchaseCorrections:[{category:'glass',previousPurchaseDate:'2026-12-17',reason:'미발주 확인'}]};
+const legacyParent={id:'P005',code:'P005',children:[legacyChild]};
+const reopened=l.purchaseUnit(legacyParent,legacyChild);
+assert.equal(l.categoryStatus(reopened,'glass'),'unknown');
+assert.equal(l.categoryStatus(reopened,'motor'),'legacy');
+assert.equal(l.categoryStatus(reopened,'filter'),'legacy');
+assert.equal(l.categoryStatus(reopened,'control'),'legacy');
+assert.equal(l.allCategoriesDone(reopened),false);
+assert.deepEqual(buttons(l.purchaseCategoryCell(reopened,'glass','유리')),['필요수량·규격 입력']);
+const corrected={...reopened,purchaseCounts:{...reopened.purchaseCounts,glass:2},purchaseDetails:{glass:[{glassType:'custom',spec:'800 × 1900 · 5T',qty:2}]}};
+assert.equal(l.categoryStatus(corrected,'glass'),'pending');
+assert.equal(l.categoryPurchaseBalance(corrected,'glass').remaining,2);
+const newlyCompleted=l.recordCategoryPurchase(corrected,'glass','2026-12-28T05:00:00Z','2026-12-28');
+assert.equal(newlyCompleted.purchaseCompletions[0].legacyBasePurchase,true);
+assert.equal(l.categoryStatus(newlyCompleted,'glass'),'done');
+assert.equal(l.categoryStatus(newlyCompleted,'motor'),'legacy');
+assert.equal(l.categoryStatus(newlyCompleted,'filter'),'legacy');
+assert.equal(l.categoryStatus(newlyCompleted,'control'),'legacy');
+assert.equal(l.allCategoriesDone(newlyCompleted),true);
+const workspace={projects:[legacyParent]};l.updatePurchaseUnits(workspace,['P005-03'],()=>newlyCompleted);
+assert.equal(workspace.projects[0].children[0].purchaseReopenedCategories[0],'glass');
+assert.equal(workspace.projects[0].children[0].purchaseCorrections[0].reason,'미발주 확인');
+console.log('PASS: legacy category reopening preserves other completions, correction history and prior feature regressions');
+
 
