@@ -182,9 +182,57 @@ function basicGlassReclassificationNeedsReview(p,lines){
 function purchaseDetailText(p,key){
  return purchaseDetails(p,key).map(l=>detailLabel(key,l)+' × '+(l.qty??'미확인')).join(' / ');
 }
+function purchaseInputSnapshot(p,key){
+ return {count:categoryCount(p,key),lines:clone(purchaseDetails(p,key)),
+  entered:(Object.hasOwn(p.purchaseCounts||{},key)&&p.purchaseCounts[key]!=null)||purchaseDetails(p,key).length>0};
+}
+function purchaseInputSignature(snapshot){
+ const canonical=value=>Array.isArray(value)?value.map(canonical):value&&typeof value==='object'
+  ?Object.fromEntries(Object.keys(value).sort().map(key=>[key,canonical(value[key])])):value;
+ return JSON.stringify(canonical({count:snapshot.count??null,lines:snapshot.lines||[]}));
+}
+function purchaseFormEdits(project,initial,values){
+ return purchaseCategories.flatMap(([key,label])=>{
+  const after=values[key],start=initial[key];
+  if(!after||(start&&purchaseInputSignature(start)===purchaseInputSignature(after)))return [];
+  const before=purchaseInputSnapshot(project,key);
+  if(purchaseInputSignature(before)===purchaseInputSignature(after))return [];
+  const operation=before.entered?(after.lines.length===0&&(after.count===null||(after.count===0&&before.lines.length>0))?'삭제':'변경'):'추가';
+  return [{key,label,operation,before,after:clone(after)}];
+ });
+}
+function purchaseInputText(key,snapshot){
+ const count=snapshot.count===0?'불필요 (0개)':knownCount(snapshot.count)?snapshot.count+'개':'수량 미확인';
+ const lines=(snapshot.lines||[]).map(l=>{
+  let description=detailLabel(key,l);
+  if(!l.spec&&key==='motor'&&l.motorType==='pistol'){
+   description=[l.supplier,pistolMotorName,l.voltage?l.voltage+'V':'',pistolMotorPhases.get(l.phase),l.frequency?l.frequency+'Hz':'',l.horsepower?l.horsepower+'마력':'','규격 미확인'].filter(Boolean).join(' · ');
+  }
+  return description+' × '+(l.qty??'미확인');
+ });
+ return [count,...lines].join(' / ');
+}
+function purchaseEditConfirmation(edits,warnings=[]){
+ const existing=edits.filter(change=>change.before.entered);
+ if(!existing.length&&!warnings.length)return '';
+ const summaries=existing.map(change=>change.label+' ('+change.operation+')\n변경 전: '+purchaseInputText(change.key,change.before)+'\n변경 후: '+purchaseInputText(change.key,change.after));
+ return ['기존 발주 입력값을 변경하거나 삭제합니다. 저장할까요?',...summaries,...warnings].join('\n\n');
+}
+function applyPurchaseInputEdits(unit,edits,by,at){
+ if(!edits.length)return unit;
+ const counts={...unit.purchaseCounts},details={...unit.purchaseDetails};
+ for(const {key,after} of edits){
+  counts[key]=after.count;
+  if(detailedCategories.includes(key))details[key]=clone(after.lines);
+ }
+ const history={id:crypto.randomUUID(),by,at,changes:edits.map(({key,label,operation,before,after})=>({
+  key,label,operation,before:{count:before.count,lines:clone(before.lines)},after:{count:after.count,lines:clone(after.lines)}
+ }))};
+ return {...unit,purchaseCounts:counts,purchaseDetails:details,purchaseInputHistory:[...(unit.purchaseInputHistory||[]),history]};
+}
 function purchaseUnit(parent,child){
  const legacy=parent.children.length===1?parent:{};
- return {id:child.id,parentId:parent.id,code:childLabel(parent,child),customer:parent.customer,due:parent.due,dueText:parent.dueText,planned:parent.planned,cancelled:parent.cancelled,children:[child],product:child.product,spec:child.spec,qty:child.qty,purchaseCounts:child.purchaseCounts??legacy.purchaseCounts,purchaseDetails:child.purchaseDetails??legacy.purchaseDetails,purchaseCompletions:child.purchaseCompletions??legacy.purchaseCompletions,purchaseReopenedCategories:child.purchaseReopenedCategories??legacy.purchaseReopenedCategories,purchaseCorrections:child.purchaseCorrections??legacy.purchaseCorrections};
+ return {id:child.id,parentId:parent.id,code:childLabel(parent,child),customer:parent.customer,due:parent.due,dueText:parent.dueText,planned:parent.planned,cancelled:parent.cancelled,children:[child],product:child.product,spec:child.spec,qty:child.qty,purchaseCounts:child.purchaseCounts??legacy.purchaseCounts,purchaseDetails:child.purchaseDetails??legacy.purchaseDetails,purchaseCompletions:child.purchaseCompletions??legacy.purchaseCompletions,purchaseReopenedCategories:child.purchaseReopenedCategories??legacy.purchaseReopenedCategories,purchaseCorrections:child.purchaseCorrections??legacy.purchaseCorrections,purchaseInputHistory:child.purchaseInputHistory??legacy.purchaseInputHistory};
 }
 const purchaseUnits=projects=>projects.flatMap(p=>p.children.map(c=>purchaseUnit(p,c)));
 function updatePurchaseUnits(next,ids,update){
@@ -192,7 +240,7 @@ function updatePurchaseUnits(next,ids,update){
  next.projects=next.projects.map(parent=>({...parent,children:parent.children.map(child=>{
   if(!selected.has(child.id))return child;
   const unit=update(purchaseUnit(parent,child)),saved={...unit.children[0]};
-  for(const key of ['purchaseCounts','purchaseDetails','purchaseCompletions','purchaseReopenedCategories','purchaseCorrections'])if(unit[key]!==undefined)saved[key]=unit[key];
+  for(const key of ['purchaseCounts','purchaseDetails','purchaseCompletions','purchaseReopenedCategories','purchaseCorrections','purchaseInputHistory'])if(unit[key]!==undefined)saved[key]=unit[key];
   return saved;
  })}));
  return next;
@@ -373,12 +421,12 @@ function projectPurchaseActions(p){
   box.append(btn('발주 필요수량 입력 / 수정',()=>purchaseNeedDialog(p)));
   if(purchasePending(p)&&purchaseReady(p)&&allCategoriesDone(p))box.append(btn('전체 발주 완료 확인',()=>finalizeProjectPurchase(p),'primary'));
  }
- if((p.purchaseCompletions||[]).length||(p.purchaseCorrections||[]).length)box.append(btn('완료·정정 기록',()=>projectPurchaseHistory(p)));
+ if((p.purchaseCompletions||[]).length||(p.purchaseCorrections||[]).length||(p.purchaseInputHistory||[]).length)box.append(btn('발주·수정 이력',()=>projectPurchaseHistory(p)));
  return box;
 }
 const purchaseRowTitle=(title,actions)=>append(e('div',undefined,'ws-purchase-item'),e('strong',title),actions);
 function projectPurchaseHistory(p){
- const d=dialog(p.code+' · 프로젝트 발주 완료 기록');
+ const d=dialog(p.code+' · 프로젝트 발주 이력');
  const rows=[...(p.purchaseCompletions||[])].reverse().map(r=>[
   changedAtText(r.completedAt),
   r.category==='confirmation'?'전체 완료 확인':purchaseCategories.find(([key])=>key===r.category)?.[1]||'기존 전체 발주',
@@ -391,6 +439,13 @@ function projectPurchaseHistory(p){
   d.append(e('h3','발주 상태 정정 기록'),table(['정정 일시 (한국)','품목','기존 완료일','정정 사유'],[...p.purchaseCorrections].reverse().map(r=>[
    changedAtText(r.at),purchaseCategories.find(([key])=>key===r.category)?.[1]||r.category,r.previousPurchaseDate||'—',r.reason||'미발주로 정정'
   ])));
+ }
+ if((p.purchaseInputHistory||[]).length){
+  const historyRows=[...p.purchaseInputHistory].reverse().flatMap(entry=>(entry.changes||[]).map(change=>[
+   changedAtText(entry.at),entry.by||'계정 미확인',change.label||change.key,change.operation||'변경',
+   purchaseInputText(change.key,change.before),purchaseInputText(change.key,change.after)
+  ]));
+  d.append(e('h3','발주 필요수량 수정 이력'),table(['수정 일시 (한국)','수정자','품목','구분','변경 전','변경 후'],historyRows));
  }
  d.append(btn('닫기',()=>d.close()));
 }
@@ -1547,28 +1602,43 @@ function purchaseNeedDialog(existing){
  const detailEditors={};let controlCount;
  if(!viewing()){
   const orderGrid=e('div');
-  d.append(e('h2','제품별 발주 필요수량'),e('p','이미 발주한 수량도 포함해 제품 전체에 필요한 수량을 입력하세요. 저장하면 같은 규격의 기존 발주를 반영해 추가 발주 수량을 계산합니다. 유리는 기본유리와 맞춤유리를 구분하여 입력하세요. 기본유리는 비축 재고 사용 품목으로 개별 발주 대상에서 제외합니다.'),orderGrid);
+  d.append(e('h2','제품별 발주 필요수량'),e('p','이미 발주한 수량도 포함해 제품 전체에 필요한 수량을 입력하세요. 저장하면 같은 규격의 기존 발주를 반영해 추가 발주 수량을 계산합니다. 유리는 기본유리와 맞춤유리를 구분하여 입력하세요. 기본유리는 비축 재고 사용 품목으로 개별 발주 대상에서 제외합니다. 수정한 품목만 저장하며 기존 내용 변경 시 확인합니다.'),orderGrid);
   for(const [key,label] of purchaseCategories)if(detailedCategories.includes(key))detailEditors[key]=purchaseDetailEditor(orderGrid,p,key,label);
   controlCount=input(orderGrid,'컨트롤 필요수량 (0 = 불필요, 공란 = 미확인)',categoryCount(p,'control')??'','number',{min:0,step:1});
  }
 
+ const initial={};
+ // Capture the form as opened. Do not rewrite a category merely because a legacy record
+ // renders as a newer input shape (e.g. a motor spec normalized by the catalog).
+ for(const key of detailedCategories){try{initial[key]=detailEditors[key].read()}catch{initial[key]=null}}
+ initial.control={count:controlCount.value===''?null:Number(controlCount.value),lines:[]};
  controls(d,async()=>{
-  const counts={},details={};
+  const values={};
   try{
-   for(const key of detailedCategories){const result=detailEditors[key].read();counts[key]=result.count;details[key]=result.lines}
+   for(const key of detailedCategories)values[key]=detailEditors[key].read();
    if(controlCount.validity.badInput||controlCount.value!==''&&!knownCount(Number(controlCount.value)))throw Error('컨트롤 수량은 0 이상의 정수로 입력하세요.');
-   counts.control=controlCount.value===''?null:Number(controlCount.value);
+   values.control={count:controlCount.value===''?null:Number(controlCount.value),lines:[]};
   }catch(err){alert(err.message);return false}
-  if(basicGlassReclassificationNeedsReview(p,details.glass)&&!confirm('기존 맞춤유리 발주 기록이 있습니다. 기본유리로 구분을 변경하면 프로젝트별 발주 대상에서 제외됩니다. 기존 발주 이력은 그대로 유지되니 확인한 후 저장해 주세요. 계속하시겠습니까?'))return false;
-  // A recorded STEEL order without paint information cannot safely be assigned to a newly chosen color.
-  const oldMeshOrders=categoryPurchases(p,'mesh').flatMap(r=>recordedPurchaseDetails(r,'mesh')||[]);
-  if(details.mesh.some(l=>l.meshMaterial==='STEEL'&&l.meshPaintColor&&!purchaseDetails(p,'mesh').some(current=>current.spec===l.spec&&(current.supplier||'')===l.supplier)&&oldMeshOrders.some(old=>
+  const edits=purchaseFormEdits(p,initial,values);
+  if(!edits.length)return true;
+  const current=purchaseUnits(db.projects).find(x=>x.id===p.id);
+  if(!current||current.cancelled||!unshipped(current)||JSON.stringify(purchaseProducts(current))!==JSON.stringify(purchaseProducts(p))||
+   edits.some(change=>purchaseInputSignature(purchaseInputSnapshot(current,change.key))!==purchaseInputSignature(change.before))){
+   alert('다른 화면에서 제품 또는 해당 품목이 먼저 수정되었습니다. 기존 입력값을 보호하기 위해 저장을 중단합니다. 새로고침 후 다시 수정해 주세요.');
+   return false;
+  }
+  const warnings=[];
+  if(edits.some(change=>change.key==='glass')&&basicGlassReclassificationNeedsReview(current,values.glass.lines))
+   warnings.push('기존 맞춤유리 발주 기록이 있습니다. 기본유리로 구분을 변경하면 프로젝트별 발주 대상에서 제외됩니다. 기존 발주 이력은 그대로 유지됩니다.');
+  const oldMeshOrders=categoryPurchases(current,'mesh').flatMap(r=>recordedPurchaseDetails(r,'mesh')||[]);
+  if(edits.some(change=>change.key==='mesh')&&values.mesh.lines.some(l=>l.meshMaterial==='STEEL'&&l.meshPaintColor&&!purchaseDetails(current,'mesh').some(old=>old.spec===l.spec&&(old.supplier||'')===l.supplier)&&oldMeshOrders.some(old=>
    old.spec===meshPurchaseSpec(l.meshSize,'STEEL','','')&&(old.supplier||'')===l.supplier
-  ))&&!confirm('색상 정보가 없는 기존 STEEL 펀칭망 발주 기록이 있습니다. 색상을 지정하면 다른 규격으로 집계될 수 있으므로 기존 발주분을 확인한 뒤 저장해 주세요. 계속하시겠습니까?'))return false;
-  p.purchaseCounts=counts;p.purchaseDetails=details;
-
+  )))warnings.push('색상 정보가 없는 기존 STEEL 펀칭망 발주 기록이 있습니다. 색상을 지정하면 다른 규격으로 집계될 수 있으므로 기존 발주분을 확인해 주세요.');
+  const confirmation=purchaseEditConfirmation(edits,warnings);
+  if(confirmation&&!confirm(confirmation))return false;
   const next=clone(db);
-  for(const line of details.motor){
+  const motorChange=edits.find(change=>change.key==='motor');
+  for(const line of motorChange?.after.lines||[]){
    if(line.motorType!=='pistol'||line.materialId)continue;
    const spec=pistolMotorSpec(line.voltage,line.frequency,line.horsepower,line.phase);
    if(!spec)continue;
@@ -1579,7 +1649,8 @@ function purchaseNeedDialog(existing){
    }
    line.materialId=item.id;
   }
-  updatePurchaseUnits(next,[p.id],x=>({...x,purchaseCounts:p.purchaseCounts,purchaseDetails:p.purchaseDetails}));
+  const by=session?.user?.email||session?.user?.id||'계정 미확인',at=new Date().toISOString();
+  updatePurchaseUnits(next,[p.id],x=>applyPurchaseInputEdits(x,edits,by,at));
   return saveDB(next);
  },'발주 필요수량 저장');
 }
@@ -1824,7 +1895,7 @@ function completedPurchaseDialog(){
  const orders=sorted(purchaseUnits(db.projects).filter(p=>!p.cancelled&&!purchasePending(p)&&(p.children[0].dates.purchase||lastProjectPurchase(p))));
  const rows=orders.map(p=>{
   const actions=e('div',undefined,'ws-actions');
-  if(lastProjectPurchase(p))actions.append(btn('상세 이력',()=>projectPurchaseHistory(p)));
+  if(lastProjectPurchase(p)||(p.purchaseCorrections||[]).length||(p.purchaseInputHistory||[]).length)actions.append(btn('발주·수정 이력',()=>projectPurchaseHistory(p)));
   else actions.append(e('span','기존 발주일'));
   if(unshipped(p))actions.append(btn('발주 필요수량 수정',()=>purchaseNeedDialog(p)));
   return [purchaseRowTitle(p.code,actions),p.customer,p.product,projectPurchaseTime(p)];

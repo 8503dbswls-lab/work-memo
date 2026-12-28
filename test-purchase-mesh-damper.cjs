@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs'),crypto=require('node:crypto');
 class N{constructor(tag=''){this.tag=tag;this.children=[];this.dataset={};this.classList={add(){},toggle(){},remove(){}};this.style={};this.validity={badInput:false};this.value='';this.textContent=''}append(...n){this.children.push(...n)}querySelector(){return new N()}addEventListener(){}setAttribute(){}replaceChildren(){this.children=[]}}
 const doc={addEventListener(){},getElementById(){return new N()},createElement(tag){return new N(tag)},body:new N()};
-let src=fs.readFileSync('workspace.js','utf8').replace(/\}\)\(\);\s*$/, 'globalThis.logic={purchaseCategories,purchaseUnit,updatePurchaseUnits,glassDetailLabel,basicGlassReclassificationNeedsReview,meshSizes,meshPurchaseSpec,categoryPurchaseBalance,purchaseCategoryCell,basicGlassSummary,orderCategoryCount,categoryCount,categoryStatus,categoryDetailsReady,allCategoriesDone,recordCategoryPurchase,purchaseTotals,purchaseDetailEditor,setDB:x=>db=x};})();');
+let src=fs.readFileSync('workspace.js','utf8').replace(/\}\)\(\);\s*$/, 'globalThis.logic={purchaseCategories,purchaseUnit,updatePurchaseUnits,purchaseInputSnapshot,purchaseInputSignature,purchaseFormEdits,purchaseEditConfirmation,applyPurchaseInputEdits,glassDetailLabel,basicGlassReclassificationNeedsReview,meshSizes,meshPurchaseSpec,categoryPurchaseBalance,purchaseCategoryCell,basicGlassSummary,orderCategoryCount,categoryCount,categoryStatus,categoryDetailsReady,allCategoriesDone,recordCategoryPurchase,purchaseTotals,purchaseDetailEditor,setDB:x=>db=x};})();');
 const ctx={document:doc,window:{addEventListener(){}},setInterval(){},crypto:crypto.webcrypto,structuredClone,Node:N,Date,Intl,URL,console};
 vm.createContext(ctx);vm.runInContext(src,ctx);const l=ctx.logic;
 assert.equal(l.purchaseCategories.some(([k])=>k==='mesh'),true);
@@ -119,6 +119,50 @@ assert.equal(l.allCategoriesDone(newlyCompleted),true);
 const workspace={projects:[legacyParent]};l.updatePurchaseUnits(workspace,['P005-03'],()=>newlyCompleted);
 assert.equal(workspace.projects[0].children[0].purchaseReopenedCategories[0],'glass');
 assert.equal(workspace.projects[0].children[0].purchaseCorrections[0].reason,'미발주 확인');
-console.log('PASS: legacy category reopening preserves other completions, correction history and prior feature regressions');
+// Preserve untouched P013 motor data when another category is saved; audit only real changes.
+const pistolLine={motorType:'pistol',voltage:'220',phase:'three',frequency:'50',horsepower:'1',materialId:'MOT-P13',supplier:'광성풍력',spec:'권총형 모터 · 220V · 삼상 · 50Hz · 1마력 · 17D',qty:1};
+const p13={...legacy,purchaseCounts:{motor:1,filter:0},purchaseDetails:{motor:[pistolLine]}};
+const init={motor:{count:1,lines:[pistolLine]},filter:{count:0,lines:[]}};
+l.setDB({suppliers:[{id:'S1',name:'광성풍력'}],materials:[{id:'MOT-P13',name:'권총형 모터',spec:'220V · 삼상 · 50Hz · 1마력 · 17D',unit:'EA',supplier:'S1'}]});
+const p13Panel=new N(),p13Editor=l.purchaseDetailEditor(p13Panel,p13,'motor','모터');
+assert.equal(find(p13Panel,'모터 종류').value,'pistol');
+assert.equal(find(p13Panel,'전압').value,'220');
+assert.equal(find(p13Panel,'전기 상').value,'three');
+assert.equal(find(p13Panel,'주파수').value,'50');
+assert.equal(find(p13Panel,'마력').value,'1');
+assert.equal(p13Editor.read().lines[0].materialId,'MOT-P13');
+assert.equal(l.purchaseFormEdits(p13,{motor:p13Editor.read()},{motor:p13Editor.read()}).length,0);
+const changedFilter={...init,filter:{count:2,lines:[{materialId:'F1',spec:'필터 610 × 610',supplier:'AF테크',qty:2}]}};
+let edits=l.purchaseFormEdits(p13,init,changedFilter);
+assert.equal(edits.length,1);assert.equal(edits[0].key,'filter');
+assert.ok(l.purchaseEditConfirmation(edits).includes('필터 (변경)'));
+const updated=l.applyPurchaseInputEdits(p13,edits,'operator@example.test','2026-12-28T06:00:00Z');
+assert.equal(updated.purchaseDetails.motor[0].materialId,'MOT-P13');assert.equal(updated.purchaseDetails.motor[0].qty,1);
+assert.equal(updated.purchaseInputHistory[0].changes[0].key,'filter');
+assert.equal(updated.purchaseInputHistory[0].changes[0].before.count,0);
+assert.equal(updated.purchaseInputHistory[0].changes[0].after.count,2);
+assert.equal(updated.purchaseInputHistory[0].by,'operator@example.test');
+const legacyMotor={...p13,purchaseDetails:{motor:[{spec:'old label',materialId:'MOT-P13',qty:1}]}};
+assert.equal(l.purchaseFormEdits(legacyMotor,init,init).length,0);
+const unchangedLegacy=l.applyPurchaseInputEdits(legacyMotor,l.purchaseFormEdits(legacyMotor,init,changedFilter),'operator@example.test','2026-12-28T06:00:00Z');
+assert.equal(unchangedLegacy.purchaseDetails.motor[0].spec,'old label');
+edits=l.purchaseFormEdits(p13,init,{...init,motor:{count:0,lines:[]}});
+assert.equal(edits[0].operation,'삭제');
+assert.ok(l.purchaseEditConfirmation(edits).includes('권총형 모터 · 220V · 삼상 · 50Hz · 1마력 · 17D'));
+assert.ok(l.purchaseEditConfirmation(edits).includes('불필요 (0개)'));
+const removed=l.applyPurchaseInputEdits(p13,edits,'operator@example.test','2026-12-28T06:05:00Z');
+assert.equal(removed.purchaseInputHistory[0].changes[0].before.lines[0].spec,pistolLine.spec);
+assert.equal(removed.purchaseDetails.motor.length,0);
+const newValue=l.purchaseFormEdits({...p13,purchaseCounts:{},purchaseDetails:{}},{motor:{count:null,lines:[]}},{motor:{count:1,lines:[pistolLine]}});
+assert.equal(newValue[0].operation,'추가');assert.equal(l.purchaseEditConfirmation(newValue),'');
+const modified=l.purchaseFormEdits(p13,init,{...init,motor:{count:2,lines:[{...pistolLine,qty:2}]}});
+assert.equal(modified[0].operation,'변경');
+assert.ok(l.purchaseEditConfirmation(modified).includes('2개'));
+const histParent={id:'P013',code:'P013',children:[{...p13.children[0],purchaseCounts:updated.purchaseCounts,purchaseDetails:updated.purchaseDetails,purchaseInputHistory:updated.purchaseInputHistory}]};
+assert.equal(l.purchaseUnit(histParent,histParent.children[0]).purchaseInputHistory.length,1);
+const histWorkspace={projects:[histParent]};l.updatePurchaseUnits(histWorkspace,[histParent.children[0].id],unit=>l.applyPurchaseInputEdits(unit,modified,'operator@example.test','2026-12-28T06:10:00Z'));
+assert.equal(histWorkspace.projects[0].children[0].purchaseInputHistory.length,2);
+console.log('PASS: selective saves, before/after confirmation, audit history, P013 pistol data protection and previous regressions');
+
 
 
