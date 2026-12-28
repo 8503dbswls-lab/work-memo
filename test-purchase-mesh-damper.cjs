@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs'),crypto=require('node:crypto');
 class N{constructor(tag=''){this.tag=tag;this.children=[];this.dataset={};this.classList={add(){},toggle(){},remove(){}};this.style={};this.validity={badInput:false};this.value='';this.textContent=''}append(...n){this.children.push(...n)}querySelector(){return new N()}addEventListener(){}setAttribute(){}replaceChildren(){this.children=[]}}
 const doc={addEventListener(){},getElementById(){return new N()},createElement(tag){return new N(tag)},body:new N()};
-let src=fs.readFileSync('workspace.js','utf8').replace(/\}\)\(\);\s*$/, 'globalThis.logic={purchaseCategories,compactPendingEntries,compactPurchaseRow,controlReportStatus,controlReportBasis,controlReportTargets,recordControlReport,purchaseUnit,updatePurchaseUnits,purchaseInputSnapshot,purchaseInputSignature,purchaseFormEdits,purchaseEditConfirmation,applyPurchaseInputEdits,glassDetailLabel,basicGlassReclassificationNeedsReview,meshSizes,meshPurchaseSpec,categoryPurchaseBalance,purchaseCategoryCell,basicGlassSummary,orderCategoryCount,categoryCount,categoryStatus,categoryDetailsReady,allCategoriesDone,recordCategoryPurchase,purchaseTotals,purchaseDetailEditor,setDB:x=>db=x};})();');
+let src=fs.readFileSync('workspace.js','utf8').replace(/\}\)\(\);\s*$/, 'globalThis.logic={purchaseCategories,categoryOrderHistory,compactPurchaseRow,controlReportStatus,controlReportBasis,controlReportTargets,recordControlReport,purchaseUnit,updatePurchaseUnits,purchaseInputSnapshot,purchaseInputSignature,purchaseFormEdits,purchaseEditConfirmation,applyPurchaseInputEdits,glassDetailLabel,basicGlassReclassificationNeedsReview,meshSizes,meshPurchaseSpec,categoryPurchaseBalance,purchaseCategoryCell,basicGlassSummary,orderCategoryCount,categoryCount,categoryStatus,categoryDetailsReady,allCategoriesDone,recordCategoryPurchase,purchaseTotals,purchaseDetailEditor,setDB:x=>db=x};})();');
 const ctx={document:doc,window:{addEventListener(){}},setInterval(){},crypto:crypto.webcrypto,structuredClone,Node:N,Date,Intl,URL,console};
 vm.createContext(ctx);vm.runInContext(src,ctx);const l=ctx.logic;
 assert.equal(l.purchaseCategories.some(([k])=>k==='mesh'),true);
@@ -186,22 +186,41 @@ assert.equal(l.controlReportStatus({...reported,purchaseCounts:{...reported.purc
 assert.equal(l.controlReportStatus(legacy),'legacy');
 const direct=l.recordCategoryPurchase(controlOnly,'control','2026-12-28T06:00:00Z','2026-12-28');
 assert.equal(direct.purchaseCompletions[0].action,'control_report');assert.equal(direct.purchaseCompletions[0].addedCount,undefined);
-// Compact rows expose only actionable categories and current control report confirmation.
-const compactBase={...reported,code:'P013-01',customer:'테스트 고객사',due:'2027-01-05',product:'샤워링 패스박스',qty:1,children:[{...reported.children[0],dates:{request:'2026-12-21'}}],purchaseCounts:{glass:0,motor:1,filter:0,mesh:0,damper:0,gauge:0,control:null},purchaseDetails:{motor:[pistolLine],glass:[basicLine]}};
-const compact=l.recordControlReport(compactBase,'2026-12-28T07:00:00Z','2026-12-28','operator@example.test');
-const compactEntries=l.compactPendingEntries(compact);
-assert.ok(compactEntries.some(e=>e.key==='motor'&&e.text.includes('1개')));
-assert.ok(compactEntries.some(e=>e.key==='control'&&e.text==='컨트롤 보고완료'));
-assert.equal(compactEntries.some(e=>e.key==='filter'||e.key==='glass'),false);
+// Every primary category remains visible, including completed and zero-count categories.
+const compactBase={...reported,code:'P013-01',customer:'테스트 고객사',due:'2027-01-05',product:'샤워링 패스박스',qty:1,children:[{...reported.children[0],dates:{request:'2026-12-21'}}],purchaseCounts:{glass:3,motor:1,filter:0,mesh:0,damper:0,gauge:0,control:null},purchaseDetails:{motor:[pistolLine],glass:[basicLine]}};
+const compact=l.recordControlReport(compactBase,'2026-12-28T07:00:00Z','2026-12-28','operator@example.test','220V 50Hz 3상 · 보고 테스트');
 const compactRow=l.compactPurchaseRow(compact);
-assert.equal(compactRow.length,3);
-assert.ok(buttons(compactRow[0]).includes('수량 수정'));
-assert.ok(buttons(compactRow[2]).includes('모터 발주완료'));
-assert.equal(compactRow[2].children.some(child=>child.tag==='details'),true);
-assert.ok(l.compactPendingEntries({...compact,purchaseCounts:{...compact.purchaseCounts,motor:null}}).some(e=>e.text==='모터 수량 미확인'));
-console.log('PASS: compact 3-column purchase summary, expandable actions and previous regressions');
-
-
-
-
-
+const grid=compactRow.children[1], cards=Object.fromEntries(grid.children.map(c=>[c.dataset.category,c]));
+assert.deepEqual(Object.keys(cards),['filter','motor','glass','control','damper','mesh']);
+function contents(n){return [n.textContent,...n.children.map(contents)].join(' ')}
+assert.ok(buttons(compactRow).includes('수량 수정'));
+assert.ok(buttons(cards.motor).includes('모터 발주완료'));
+assert.equal(buttons(cards.glass).length,0);
+assert.ok(contents(cards.glass).includes('기본유리'));
+assert.ok(contents(cards.filter).includes('발주 불필요'));
+assert.ok(contents(cards.control).includes('보고: 2026-12-28'));
+assert.ok(contents(cards.control).includes('220V 50Hz 3상 · 보고 테스트'));
+const firstOrdered=l.recordCategoryPurchase(compact,'motor','2026-12-28T08:00:00Z','2026-12-28');
+assert.equal(firstOrdered.purchaseCompletions.at(-1).addedDetails[0].qty,1);
+const increased={...firstOrdered,purchaseCounts:{...firstOrdered.purchaseCounts,motor:4},purchaseDetails:{...firstOrdered.purchaseDetails,motor:[{...pistolLine,qty:4}]}};
+const secondOrdered=l.recordCategoryPurchase(increased,'motor','2026-12-29T08:00:00Z','2026-12-29');
+const secondHistory=l.categoryOrderHistory(secondOrdered,'motor');
+assert.deepEqual(Array.from(secondHistory.map(h=>h.added)),[1,3]);
+assert.deepEqual(Array.from(secondHistory.map(h=>h.lines[0].qty)),[1,3]);
+const oldHistory={...secondOrdered,purchaseCompletions:secondOrdered.purchaseCompletions.map(({addedDetails,...r})=>r)};
+assert.deepEqual(Array.from(l.categoryOrderHistory(oldHistory,'motor').map(h=>h.lines[0].qty)),[1,3]);
+const historicalCards=l.compactPurchaseRow(secondOrdered).children[1].children;
+const motorCard=historicalCards.find(n=>n.dataset.category==='motor');
+assert.ok(contents(motorCard).includes('발주 1개'));
+assert.ok(contents(motorCard).includes('발주 3개'));
+assert.ok(contents(motorCard).includes('17D × 3'));
+assert.ok(contents(motorCard).includes('발주 완료'));
+assert.equal(buttons(motorCard).length,0);
+const removedMotor={...secondOrdered,purchaseCounts:{...secondOrdered.purchaseCounts,motor:0},purchaseDetails:{...secondOrdered.purchaseDetails,motor:[]}};
+assert.ok(contents(l.compactPurchaseRow(removedMotor).children[1].children.find(n=>n.dataset.category==='motor')).includes('17D × 3'));
+const missing={...oldHistory,purchaseCompletions:oldHistory.purchaseCompletions.map(r=>r.category==='motor'?{...r,addedCount:undefined}:r)};
+assert.ok(l.categoryOrderHistory(missing,'motor').every(h=>!h.exact&&h.added===null));
+assert.ok(contents(l.purchaseCategoryCell(missing,'motor','모터')).includes('실제 발주량 미기록'));
+assert.ok(contents(l.purchaseCategoryCell(reopened,'motor','모터')).includes('개별 발주일·수량 미기록'));
+assert.ok(contents(l.purchaseCategoryCell(reopened,'glass','유리')).includes('상태 정정'));
+console.log('PASS: six visible purchasing categories, per-order quantities/models, control reports, corrections and previous regressions');
