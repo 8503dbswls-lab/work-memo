@@ -200,6 +200,14 @@ assert.ok(contents(cards.glass).includes('기본유리'));
 assert.ok(contents(cards.filter).includes('발주 불필요'));
 assert.ok(contents(cards.control).includes('보고: 2026-12-28'));
 assert.ok(contents(cards.control).includes('220V 50Hz 3상 · 보고 테스트'));
+function descendants(n,tag){return (n.tag===tag?[n]:[]).concat(...n.children.map(c=>descendants(c,tag)))}
+const controlDetails=descendants(cards.control,'details');
+assert.ok(controlDetails.length>0);
+assert.ok(controlDetails.every(d=>d.open===false&&d.children[0].tag==='summary'));
+assert.ok(controlDetails.some(d=>contents(d).includes('220V 50Hz 3상 · 보고 테스트')));
+assert.ok(descendants(cards.control,'strong').some(n=>n.textContent.includes('보고: 2026-12-28')));
+assert.ok(buttons(compactRow).includes('이력'));
+
 const firstOrdered=l.recordCategoryPurchase(compact,'motor','2026-12-28T08:00:00Z','2026-12-28');
 assert.equal(firstOrdered.purchaseCompletions.at(-1).addedDetails[0].qty,1);
 const increased={...firstOrdered,purchaseCounts:{...firstOrdered.purchaseCounts,motor:4},purchaseDetails:{...firstOrdered.purchaseDetails,motor:[{...pistolLine,qty:4}]}};

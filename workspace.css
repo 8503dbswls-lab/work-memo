@@ -304,7 +304,7 @@ body.workspace-wide{max-width:1240px;padding:22px}
 
 /* Full-width project cards: six always-visible purchasing categories, no wide table. */
 .ws-purchase-overview-list{display:grid;gap:12px;min-width:0}
-.ws-purchase-overview-card{min-width:0;background:#fff;border:1px solid #dce4e8;border-radius:9px;padding:12px;overflow-wrap:anywhere}
+.ws-purchase-overview-card{display:block;min-width:0;margin:0;background:#fff;border:1px solid #dce4e8;border-radius:9px;padding:12px;overflow-wrap:anywhere}
 .ws-purchase-overview-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px 20px;flex-wrap:wrap;min-width:0}
 .ws-compact-project{flex:1 1 330px;min-width:0}
 .ws-compact-project-head{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 8px}
@@ -313,7 +313,12 @@ body.workspace-wide{max-width:1240px;padding:22px}
 .ws-compact-product{margin-top:3px;color:#344b5e;font-size:14px;overflow-wrap:anywhere}
 .ws-purchase-overview-meta{display:flex;align-items:center;justify-content:flex-end;gap:6px 12px;flex-wrap:wrap;min-width:0}
 .ws-purchase-overview-meta .ws-actions{gap:5px;margin:0}
-.ws-purchase-overview-meta .ws-actions button{font-size:13px;padding:6px 9px;white-space:normal}
+/* Override the memo page's global article button reset inside the purchase cards. */
+.ws-purchase-overview-card button{border:1px solid #8da4b8;text-align:center;flex:none;font-weight:600}
+.ws-purchase-overview-meta .ws-actions button{font-size:13px;min-height:38px;padding:7px 13px;white-space:normal}
+.ws-purchase-overview-meta .ws-actions button:not(.primary){background:#edf3f8;color:#233c55;border-color:#8da4b8;box-shadow:0 1px 2px #233c5514}
+.ws-purchase-overview-meta .ws-actions button:not(.primary):hover{background:#dce9f3;border-color:#53738e}
+.ws-purchase-overview-card button:focus-visible{outline:3px solid #5a9ed4;outline-offset:2px}
 .ws-compact-due{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
 .ws-compact-due strong{font-variant-numeric:tabular-nums}
 .ws-compact-due .ws-pill{white-space:normal}
@@ -329,6 +334,11 @@ body.workspace-wide{max-width:1240px;padding:22px}
 .ws-compact-detail-card button{margin-top:6px;width:100%;white-space:normal;font-size:13px;padding:7px 8px}
 .ws-order-history{border-top:1px solid #dce4e8;margin-top:6px;padding-top:6px}
 .ws-order-history strong{color:#295b48}
+.ws-control-report-detail{margin-top:4px;min-width:0}
+.ws-control-report-detail summary{border:1px solid #bdcbd6;background:#f0f4f8;color:#233c55;border-radius:5px;padding:4px 8px;font-size:13px;font-weight:600;cursor:pointer;width:fit-content;max-width:100%}
+.ws-control-report-detail summary:hover{background:#dce9f3}
+.ws-control-report-detail summary:focus-visible{outline:3px solid #5a9ed4;outline-offset:2px}
+.ws-control-report-detail-body{margin-top:5px;overflow-wrap:anywhere}
 .ws-purchase-history-dialog{width:min(96vw,1200px)}
 @media(max-width:800px){
  .ws-compact-detail-grid{grid-template-columns:repeat(2,minmax(0,1fr))}

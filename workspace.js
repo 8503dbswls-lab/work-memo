@@ -479,13 +479,20 @@ function controlReportCell(p){
   const count=record.reportedCount??record.counts?.control;
   const when=record.reportedDate||purchaseDateLabel(record.reportedAt||record.completedAt);
   const history=append(e('div',undefined,'ws-order-history'),e('strong','보고: '+when+' · '+(knownCount(count)?count+'개':'수량 미확인')));
-  if(record.reportMemo)history.append(e('small',record.reportMemo));
+  const detailBody=e('div',undefined,'ws-control-report-detail-body');
+  if(record.reportMemo)detailBody.append(e('small',record.reportMemo));
   const basis=record.reportBasis;
   if(basis){
    const goods=(basis.products||[]).map(([,name,spec,quantity])=>[name,spec].filter(Boolean).join(' / ')+' × '+(quantity??'미확인')).join(' / ');
-   if(goods)history.append(e('small','보고 당시 제품: '+goods));
-   if(knownCount(basis.motorCount))history.append(e('small','모터 '+basis.motorCount+'개'));
-   for(const [,spec,qty] of basis.motorLines||[])history.append(e('small',(spec||'모터 규격 미확인')+' × '+(qty??'미확인')));
+   if(goods)detailBody.append(e('small','보고 당시 제품: '+goods));
+   if(knownCount(basis.motorCount))detailBody.append(e('small','모터 '+basis.motorCount+'개'));
+   for(const [,spec,qty] of basis.motorLines||[])detailBody.append(e('small',(spec||'모터 규격 미확인')+' × '+(qty??'미확인')));
+  }
+  if(detailBody.children.length){
+   const detail=e('details',undefined,'ws-control-report-detail');
+   detail.open=false;
+   detail.append(e('summary','보고 상세 보기'),detailBody);
+   history.append(detail);
   }
   box.append(history);
  }
