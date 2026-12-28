@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs'),crypto=require('node:crypto');
 class N{constructor(tag=''){this.tag=tag;this.children=[];this.dataset={};this.classList={add(){},toggle(){},remove(){}};this.style={};this.validity={badInput:false};this.value='';this.textContent=''}append(...n){this.children.push(...n)}querySelector(){return new N()}addEventListener(){}setAttribute(){}replaceChildren(){this.children=[]}}
 const doc={addEventListener(){},getElementById(){return new N()},createElement(tag){return new N(tag)},body:new N()};
-let src=fs.readFileSync('workspace.js','utf8').replace(/\}\)\(\);\s*$/, 'globalThis.logic={purchaseCategories,meshSizes,meshPurchaseSpec,categoryPurchaseBalance,categoryCount,categoryStatus,categoryDetailsReady,allCategoriesDone,recordCategoryPurchase,purchaseTotals,purchaseDetailEditor,setDB:x=>db=x};})();');
+let src=fs.readFileSync('workspace.js','utf8').replace(/\}\)\(\);\s*$/, 'globalThis.logic={purchaseCategories,glassDetailLabel,basicGlassReclassificationNeedsReview,meshSizes,meshPurchaseSpec,categoryPurchaseBalance,categoryCount,categoryStatus,categoryDetailsReady,allCategoriesDone,recordCategoryPurchase,purchaseTotals,purchaseDetailEditor,setDB:x=>db=x};})();');
 const ctx={document:doc,window:{addEventListener(){}},setInterval(){},crypto:crypto.webcrypto,structuredClone,Node:N,Date,Intl,URL,console};
 vm.createContext(ctx);vm.runInContext(src,ctx);const l=ctx.logic;
 assert.equal(l.purchaseCategories.some(([k])=>k==='mesh'),true);
@@ -39,4 +39,32 @@ assert.equal(find(savedParent,'펀칭망 도장색상').value,'white');
 assert.equal(savedEditor.read().lines[0].spec,white.spec);
 
 parent=new N();editor=l.purchaseDetailEditor(parent,legacy,'damper','댐퍼');mode=find(parent,'발주 필요 여부');mode.value='needed';mode.onchange();const spec=find(parent,'댐퍼 규격');assert.equal(spec.tag,'input');spec.value='Ø200';find(parent,'필요수량').value='2';result=editor.read();assert.equal(result.count,2);assert.equal(result.lines[0].spec,'Ø200');
-console.log('PASS: mesh sizes, material and paint selection, color-specific purchase totals, legacy purchase and damper free input');
+// Project glass type selection, independent quantities, and unchanged legacy order signatures.
+l.setDB({materials:[{id:'GLZ-001',name:'기본유리',spec:'수동문 기본형 · 800 × 1950 mm',unit:'EA'},{id:'GLZ-002',name:'맞춤 유리',spec:'830 × 1765 mm',unit:'EA'}]});
+const oldGlass={...legacy,purchaseCounts:{glass:2},purchaseDetails:{glass:[{spec:'830 × 1765 mm',qty:2}]}};
+parent=new N();editor=l.purchaseDetailEditor(parent,oldGlass,'glass','유리');
+const glassType=find(parent,'유리 구분'),basicGlass=find(parent,'기본유리 규격'),customGlass=find(parent,'맞춤유리 규격');
+const basicBox=container(parent,container(parent,basicGlass)),customBox=container(parent,container(parent,customGlass));
+assert.equal(glassType.value,'custom');assert.equal(basicBox.hidden,true);assert.equal(customBox.hidden,false);
+assert.equal(editor.read().lines[0].spec,'830 × 1765 mm');
+const legacyOrder=l.recordCategoryPurchase(oldGlass,'glass','2026-12-23T07:00:00Z','2026-12-23');
+const legacyReopened={...legacyOrder,purchaseDetails:{glass:editor.read().lines}};
+assert.equal(l.categoryStatus(legacyReopened,'glass'),'done');
+assert.equal(l.glassDetailLabel(editor.read().lines[0]),'맞춤유리 · 830 × 1765 mm');
+glassType.value='basic';glassType.onchange();assert.equal(basicBox.hidden,false);assert.equal(customBox.hidden,true);
+assert.equal(basicGlass.value,'GLZ-001');assert.equal(basicGlass.children.some(x=>x.value==='GLZ-002'),false);
+find(parent,'필요수량').value='3';const basicLine=editor.read().lines[0];
+assert.equal(basicLine.glassType,'basic');assert.equal(basicLine.materialId,'GLZ-001');assert.equal(basicLine.spec,'기본유리 · 수동문 기본형 · 800 × 1950 mm');
+const mixed={...legacyOrder,purchaseCounts:{glass:5},purchaseDetails:{glass:[oldGlass.purchaseDetails.glass[0],basicLine]}};
+assert.equal(l.categoryDetailsReady(mixed,'glass'),true);
+assert.equal(l.categoryPurchaseBalance(mixed,'glass').remaining,3);
+assert.equal(l.basicGlassReclassificationNeedsReview(legacyOrder,mixed.purchaseDetails.glass),false);
+assert.equal(l.basicGlassReclassificationNeedsReview(legacyOrder,[basicLine]),true);
+assert.equal(l.categoryPurchaseBalance(mixed,'glass').details[0].materialId,'GLZ-001');
+const reopenedGlass=new N(),mixedEditor=l.purchaseDetailEditor(reopenedGlass,mixed,'glass','유리');
+assert.equal(mixedEditor.read().count,5);assert.equal(mixedEditor.read().lines[1].glassType,'basic');
+assert.equal(mixedEditor.read().lines[1].spec,basicLine.spec);
+assert.equal(l.glassDetailLabel(basicLine),basicLine.spec);
+glassType.value='custom';glassType.onchange();assert.equal(editor.read().lines[0].spec,'830 × 1765 mm');
+assert.equal(customBox.hidden,false);assert.equal(basicBox.hidden,true);
+console.log('PASS: basic/custom glass selection, category balances, legacy orders, and mesh paint selection');
