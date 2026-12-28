@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs'),crypto=require('node:crypto');
 class N{constructor(tag=''){this.tag=tag;this.children=[];this.dataset={};this.classList={add(){},toggle(){},remove(){}};this.style={};this.validity={badInput:false};this.value='';this.textContent=''}append(...n){this.children.push(...n)}querySelector(){return new N()}addEventListener(){}setAttribute(){}replaceChildren(){this.children=[]}}
 const doc={addEventListener(){},getElementById(){return new N()},createElement(tag){return new N(tag)},body:new N()};
-let src=fs.readFileSync('workspace.js','utf8').replace(/\}\)\(\);\s*$/, 'globalThis.logic={purchaseCategories,purchaseUnit,updatePurchaseUnits,purchaseInputSnapshot,purchaseInputSignature,purchaseFormEdits,purchaseEditConfirmation,applyPurchaseInputEdits,glassDetailLabel,basicGlassReclassificationNeedsReview,meshSizes,meshPurchaseSpec,categoryPurchaseBalance,purchaseCategoryCell,basicGlassSummary,orderCategoryCount,categoryCount,categoryStatus,categoryDetailsReady,allCategoriesDone,recordCategoryPurchase,purchaseTotals,purchaseDetailEditor,setDB:x=>db=x};})();');
+let src=fs.readFileSync('workspace.js','utf8').replace(/\}\)\(\);\s*$/, 'globalThis.logic={purchaseCategories,controlReportStatus,controlReportBasis,controlReportTargets,recordControlReport,purchaseUnit,updatePurchaseUnits,purchaseInputSnapshot,purchaseInputSignature,purchaseFormEdits,purchaseEditConfirmation,applyPurchaseInputEdits,glassDetailLabel,basicGlassReclassificationNeedsReview,meshSizes,meshPurchaseSpec,categoryPurchaseBalance,purchaseCategoryCell,basicGlassSummary,orderCategoryCount,categoryCount,categoryStatus,categoryDetailsReady,allCategoriesDone,recordCategoryPurchase,purchaseTotals,purchaseDetailEditor,setDB:x=>db=x};})();');
 const ctx={document:doc,window:{addEventListener(){}},setInterval(){},crypto:crypto.webcrypto,structuredClone,Node:N,Date,Intl,URL,console};
 vm.createContext(ctx);vm.runInContext(src,ctx);const l=ctx.logic;
 assert.equal(l.purchaseCategories.some(([k])=>k==='mesh'),true);
@@ -162,7 +162,31 @@ const histParent={id:'P013',code:'P013',children:[{...p13.children[0],purchaseCo
 assert.equal(l.purchaseUnit(histParent,histParent.children[0]).purchaseInputHistory.length,1);
 const histWorkspace={projects:[histParent]};l.updatePurchaseUnits(histWorkspace,[histParent.children[0].id],unit=>l.applyPurchaseInputEdits(unit,modified,'operator@example.test','2026-12-28T06:10:00Z'));
 assert.equal(histWorkspace.projects[0].children[0].purchaseInputHistory.length,2);
-console.log('PASS: selective saves, before/after confirmation, audit history, P013 pistol data protection and previous regressions');
+// Control is an internal report, including when quantity is not yet known.
+const controlOnly={...legacy,customer:'테스트 거래처',due:'2027-01-05',children:[{...legacy.children[0],dates:{request:'2026-12-21'}}],purchaseCounts:{glass:0,motor:0,filter:0,control:null}};
+assert.equal(l.controlReportStatus(controlOnly),'pending');
+assert.equal(l.categoryStatus(controlOnly,'control'),'pending');
+assert.equal(l.controlReportTargets([controlOnly]).length,1);
+assert.equal(l.purchaseTotals([controlOnly],'control').pending,0);
+assert.equal(l.categoryPurchaseBalance(controlOnly,'control').remaining,0);
+assert.deepEqual(buttons(l.purchaseCategoryCell(controlOnly,'control','컨트롤')),['확인 및 보고완료']);
+const reported=l.recordControlReport(controlOnly,'2026-12-28T06:00:00Z','2026-12-28','operator@example.test');
+const report=reported.purchaseCompletions.at(-1);
+assert.equal(report.action,'control_report');assert.equal(report.reportedCount,null);assert.equal(report.addedCount,undefined);
+assert.equal(report.reportedBy,'operator@example.test');assert.equal(report.reportBasis.due,'2027-01-05');
+assert.equal(l.controlReportStatus(reported),'done');assert.equal(l.allCategoriesDone(reported),true);
+const reorderedBasis={...reported,purchaseCompletions:[{...report,reportBasis:Object.fromEntries(Object.entries(report.reportBasis).reverse())}]};assert.equal(l.controlReportStatus(reorderedBasis),'done');
+assert.equal(l.controlReportTargets([reported]).length,0);
+assert.equal(buttons(l.purchaseCategoryCell(reported,'control','컨트롤')).length,0);
+assert.equal(l.controlReportStatus({...reported,due:'2027-01-06'}),'changed');
+assert.deepEqual(buttons(l.purchaseCategoryCell({...reported,due:'2027-01-06'},'control','컨트롤')),['확인 및 재보고완료']);
+assert.equal(l.controlReportStatus({...reported,purchaseCounts:{...reported.purchaseCounts,control:2}}),'changed');
+assert.equal(l.controlReportStatus({...reported,purchaseCounts:{...reported.purchaseCounts,control:0}}),'none');
+assert.equal(l.controlReportStatus(legacy),'legacy');
+const direct=l.recordCategoryPurchase(controlOnly,'control','2026-12-28T06:00:00Z','2026-12-28');
+assert.equal(direct.purchaseCompletions[0].action,'control_report');assert.equal(direct.purchaseCompletions[0].addedCount,undefined);
+console.log('PASS: control reporting with unknown quantity, separate from purchasing, re-report on change and prior regressions');
+
 
 
 
