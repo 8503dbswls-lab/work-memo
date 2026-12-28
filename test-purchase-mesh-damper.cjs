@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs'),crypto=require('node:crypto');
 class N{constructor(tag=''){this.tag=tag;this.children=[];this.dataset={};this.classList={add(){},toggle(){},remove(){}};this.style={};this.validity={badInput:false};this.value='';this.textContent=''}append(...n){this.children.push(...n)}querySelector(){return new N()}addEventListener(){}setAttribute(){}replaceChildren(){this.children=[]}}
 const doc={addEventListener(){},getElementById(){return new N()},createElement(tag){return new N(tag)},body:new N()};
-let src=fs.readFileSync('workspace.js','utf8').replace(/\}\)\(\);\s*$/, 'globalThis.logic={purchaseCategories,glassDetailLabel,basicGlassReclassificationNeedsReview,meshSizes,meshPurchaseSpec,categoryPurchaseBalance,categoryCount,categoryStatus,categoryDetailsReady,allCategoriesDone,recordCategoryPurchase,purchaseTotals,purchaseDetailEditor,setDB:x=>db=x};})();');
+let src=fs.readFileSync('workspace.js','utf8').replace(/\}\)\(\);\s*$/, 'globalThis.logic={purchaseCategories,glassDetailLabel,basicGlassReclassificationNeedsReview,meshSizes,meshPurchaseSpec,categoryPurchaseBalance,purchaseCategoryCell,basicGlassSummary,orderCategoryCount,categoryCount,categoryStatus,categoryDetailsReady,allCategoriesDone,recordCategoryPurchase,purchaseTotals,purchaseDetailEditor,setDB:x=>db=x};})();');
 const ctx={document:doc,window:{addEventListener(){}},setInterval(){},crypto:crypto.webcrypto,structuredClone,Node:N,Date,Intl,URL,console};
 vm.createContext(ctx);vm.runInContext(src,ctx);const l=ctx.logic;
 assert.equal(l.purchaseCategories.some(([k])=>k==='mesh'),true);
@@ -57,14 +57,44 @@ find(parent,'필요수량').value='3';const basicLine=editor.read().lines[0];
 assert.equal(basicLine.glassType,'basic');assert.equal(basicLine.materialId,'GLZ-001');assert.equal(basicLine.spec,'기본유리 · 수동문 기본형 · 800 × 1950 mm');
 const mixed={...legacyOrder,purchaseCounts:{glass:5},purchaseDetails:{glass:[oldGlass.purchaseDetails.glass[0],basicLine]}};
 assert.equal(l.categoryDetailsReady(mixed,'glass'),true);
-assert.equal(l.categoryPurchaseBalance(mixed,'glass').remaining,3);
+assert.equal(l.categoryPurchaseBalance(mixed,'glass').remaining,0);
+assert.equal(l.categoryStatus(mixed,'glass'),'done');
 assert.equal(l.basicGlassReclassificationNeedsReview(legacyOrder,mixed.purchaseDetails.glass),false);
 assert.equal(l.basicGlassReclassificationNeedsReview(legacyOrder,[basicLine]),true);
-assert.equal(l.categoryPurchaseBalance(mixed,'glass').details[0].materialId,'GLZ-001');
+assert.equal(l.categoryPurchaseBalance(mixed,'glass').details.length,0);
 const reopenedGlass=new N(),mixedEditor=l.purchaseDetailEditor(reopenedGlass,mixed,'glass','유리');
 assert.equal(mixedEditor.read().count,5);assert.equal(mixedEditor.read().lines[1].glassType,'basic');
 assert.equal(mixedEditor.read().lines[1].spec,basicLine.spec);
 assert.equal(l.glassDetailLabel(basicLine),basicLine.spec);
 glassType.value='custom';glassType.onchange();assert.equal(editor.read().lines[0].spec,'830 × 1765 mm');
 assert.equal(customBox.hidden,false);assert.equal(basicBox.hidden,true);
-console.log('PASS: basic/custom glass selection, category balances, legacy orders, and mesh paint selection');
+// Base glass remains in project requirements, never enters a project order or enables an order button.
+const baseOnly={...legacy,purchaseCounts:{glass:3,motor:0,filter:0,control:0},purchaseDetails:{glass:[basicLine]}};
+assert.equal(l.categoryCount(baseOnly,'glass'),3);
+assert.equal(l.orderCategoryCount(baseOnly,'glass'),0);
+assert.equal(l.categoryStatus(baseOnly,'glass'),'none');
+assert.equal(l.allCategoriesDone(baseOnly),true);
+assert.equal(l.categoryPurchaseBalance(baseOnly,'glass').remaining,0);
+assert.equal(l.purchaseTotals([baseOnly],'glass').ids.length,0);
+assert.equal(l.basicGlassSummary([baseOnly]).required,3);
+function buttons(n){return (n.tag==='button'?[n.textContent]:[]).concat(...n.children.map(buttons))}
+assert.equal(buttons(l.purchaseCategoryCell(baseOnly,'glass','유리')).length,0);
+const mixedPending={...baseOnly,purchaseCounts:{...baseOnly.purchaseCounts,glass:5},purchaseDetails:{glass:[basicLine,oldGlass.purchaseDetails.glass[0]]},children:[{...legacy.children[0],dates:{request:'2026-12-01'}}]};
+assert.equal(l.orderCategoryCount(mixedPending,'glass'),2);
+assert.equal(l.categoryStatus(mixedPending,'glass'),'pending');
+assert.equal(l.purchaseTotals([mixedPending],'glass').required,2);
+assert.equal(l.purchaseTotals([mixedPending],'glass').pending,2);
+assert.equal(l.basicGlassSummary([mixedPending]).required,3);
+assert.deepEqual(buttons(l.purchaseCategoryCell(mixedPending,'glass','유리')),['맞춤유리 발주완료']);
+const recorded=l.recordCategoryPurchase(mixedPending,'glass','2026-12-23T07:00:00Z','2026-12-23');
+assert.equal(recorded.purchaseCompletions.at(-1).counts.glass,2);
+assert.equal(recorded.purchaseCompletions.at(-1).details.length,1);
+assert.notEqual(recorded.purchaseCompletions.at(-1).details[0].glassType,'basic');
+assert.equal(l.categoryStatus({...recorded,purchaseCounts:{...recorded.purchaseCounts,glass:6},purchaseDetails:{glass:[{...basicLine,qty:4},oldGlass.purchaseDetails.glass[0]]}},'glass'),'done');
+const priorRecord={...recorded,purchaseCompletions:[{...recorded.purchaseCompletions[0],counts:{glass:5},details:[basicLine,oldGlass.purchaseDetails.glass[0]]}]};
+assert.equal(l.categoryStatus(priorRecord,'glass'),'done');
+const needsBasicQty={...baseOnly,purchaseCounts:{...baseOnly.purchaseCounts,glass:null},purchaseDetails:{glass:[{...basicLine,qty:null}]}};
+assert.equal(l.categoryStatus(needsBasicQty,'glass'),'none');
+assert.equal(l.basicGlassSummary([needsBasicQty]).unknown,1);
+console.log('PASS: stock-only basic glass, custom-only order buttons and totals, legacy records and prior feature regressions');
+

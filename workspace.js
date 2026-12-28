@@ -124,6 +124,22 @@ function meshPurchaseSpec(size,material,color,customColor){
  return [...base,...(name?['도장색상 '+name]:[])].join(' · ');
 }
 const purchaseDetails=(p,key)=>p.purchaseDetails?.[key]||[];
+const isBasicGlass=line=>line.glassType==='basic';
+const orderableDetails=(p,key)=>key==='glass'?purchaseDetails(p,key).filter(l=>!isBasicGlass(l)):purchaseDetails(p,key);
+function detailQuantity(lines){
+ return lines.every(l=>Number.isSafeInteger(l.qty)&&l.qty>0)?lines.reduce((n,l)=>n+l.qty,0):null;
+}
+function orderCategoryCount(p,key){
+ // Basic glass is stock usage, not a project-specific order.
+ if(key==='glass'&&purchaseDetails(p,key).some(isBasicGlass))return detailQuantity(orderableDetails(p,key));
+ return categoryCount(p,key);
+}
+function basicGlassSummary(projects){
+ const rows=projects.filter(purchaseReady).map(p=>purchaseDetails(p,'glass').filter(isBasicGlass));
+ return {required:rows.flat().reduce((n,l)=>n+(knownCount(l.qty)?l.qty:0),0),
+  unknown:rows.filter(lines=>lines.some(l=>!Number.isSafeInteger(l.qty)||l.qty<=0)).length,
+  unconfirmed:rows.filter(lines=>lines.some(l=>!String(l.spec||'').trim())).length};
+}
 function glassDetailLabel(line){
  const spec=String(line.spec||'').trim();
  const label=line.glassType==='basic'?'기본유리':'맞춤유리';
@@ -144,9 +160,9 @@ function detailSignature(lines){
  return JSON.stringify(quantities.sort(([a],[b])=>a.localeCompare(b)));
 }
 function categoryDetailsReady(p,key){
- if(!detailedCategories.includes(key)||categoryCount(p,key)===0)return true;
- const lines=purchaseDetails(p,key);
- return lines.length>0&&lines.every(l=>Number.isSafeInteger(l.qty)&&l.qty>0&&String(l.spec||'').trim()&&(hasManualPurchaseSpec(key)||Boolean(l.materialId&&l.supplier)))&&lines.reduce((n,l)=>n+l.qty,0)===categoryCount(p,key);
+ if(!detailedCategories.includes(key)||orderCategoryCount(p,key)===0)return true;
+ const lines=orderableDetails(p,key);
+ return lines.length>0&&lines.every(l=>Number.isSafeInteger(l.qty)&&l.qty>0&&String(l.spec||'').trim()&&(hasManualPurchaseSpec(key)||Boolean(l.materialId&&l.supplier)))&&lines.reduce((n,l)=>n+l.qty,0)===orderCategoryCount(p,key);
 }
 function purchaseMaterialChoices(key){
  const materials=db.materials.filter(m=>m.name.includes(key==='filter'?'필터':'모터')&&m.unit==='EA');
@@ -203,11 +219,13 @@ function recordedPurchaseDetails(record,key){
 }
 function categoryMatches(p,key,record){
  if(!record)return false;
- const details=recordedPurchaseDetails(record,key);
- return record.counts?.[key]===categoryCount(p,key)&&JSON.stringify(recordedPurchaseProducts(record))===JSON.stringify(purchaseProducts(p))&&(!details||detailSignature(details)===detailSignature(purchaseDetails(p,key)));
+ const raw=recordedPurchaseDetails(record,key);
+ const details=key==='glass'&&raw?raw.filter(l=>!isBasicGlass(l)):raw;
+ const count=key==='glass'&&raw?.some(isBasicGlass)?detailQuantity(details):record.counts?.[key];
+ return count===orderCategoryCount(p,key)&&JSON.stringify(recordedPurchaseProducts(record))===JSON.stringify(purchaseProducts(p))&&(!details||detailSignature(details)===detailSignature(orderableDetails(p,key)));
 }
 function categoryPurchaseBalance(p,key){
- const required=categoryCount(p,key),records=categoryPurchases(p,key);
+ const required=orderCategoryCount(p,key),records=categoryPurchases(p,key);
  if(!detailedCategories.includes(key)){
   // The control order has no material lines. Match the product without its quantity.
   const productSpec=products=>Array.isArray(products)&&products.every(Array.isArray)
@@ -224,11 +242,11 @@ function categoryPurchaseBalance(p,key){
  }
  const previouslyOrdered=new Map();
  // Older completion records contain cumulative requirements for each specification.
- for(const record of records)for(const [spec,line] of groupPurchaseDetails(recordedPurchaseDetails(record,key)||[]))
+ for(const record of records)for(const [spec,line] of groupPurchaseDetails((recordedPurchaseDetails(record,key)||[]).filter(l=>key!=='glass'||!isBasicGlass(l))))
   previouslyOrdered.set(spec,Math.max(previouslyOrdered.get(spec)||0,line.qty));
  let ordered=0,covered=0;
  const details=[];
- for(const [spec,line] of groupPurchaseDetails(purchaseDetails(p,key))){
+ for(const [spec,line] of groupPurchaseDetails(orderableDetails(p,key))){
   const previous=previouslyOrdered.get(spec)||0;
   ordered+=previous;
   covered+=Math.min(line.qty,previous);
@@ -237,7 +255,7 @@ function categoryPurchaseBalance(p,key){
  return {ordered,remaining:knownCount(required)?Math.max(0,required-covered):0,details};
 }
 function categoryStatus(p,key){
- const n=categoryCount(p,key);
+ const n=orderCategoryCount(p,key);
  if(n===0)return 'none';
  if(!optionalPurchaseCategories.includes(key)&&legacyPurchaseComplete(p))return 'legacy';
  if(!knownCount(n))return 'unknown';
@@ -278,8 +296,8 @@ function finishPurchaseStages(p,date){
 }
 function recordCategoryPurchase(p,key,at,date){
  const saved=clone(p);
- const record={id:crypto.randomUUID(),category:key,completedAt:at,addedCount:categoryPurchaseBalance(p,key).remaining,counts:{[key]:categoryCount(p,key)},products:purchaseProducts(p)};
- if(detailedCategories.includes(key))record.details=clone(purchaseDetails(p,key));
+ const record={id:crypto.randomUUID(),category:key,completedAt:at,addedCount:categoryPurchaseBalance(p,key).remaining,counts:{[key]:orderCategoryCount(p,key)},products:purchaseProducts(p)};
+ if(detailedCategories.includes(key))record.details=clone(orderableDetails(p,key));
  // Keep the earlier categories complete when supplementing a legacy order.
  if(optionalPurchaseCategories.includes(key)&&legacyPurchaseComplete(p))record.legacyBasePurchase=true;
  (saved.purchaseCompletions??=[]).push(record);
@@ -289,7 +307,7 @@ async function completeCategoryPurchases(key,ids){
  if(viewing())return;
  const targets=purchaseUnits(db.projects).filter(p=>ids.includes(p.id)&&purchaseReady(p)&&outstandingCategory(p,key)&&categoryDetailsReady(p,key));
  if(!targets.length)return;
- const label=purchaseCategories.find(([k])=>k===key)[1];
+ const label=key==='glass'?'맞춤유리':purchaseCategories.find(([k])=>k===key)[1];
  const quantities=targets.map(p=>({code:p.code,remaining:categoryPurchaseBalance(p,key).remaining}));
  const total=quantities.reduce((n,p)=>n+p.remaining,0);
  const summary=quantities.map(p=>p.code+' '+(p.remaining?p.remaining+'개':'변경 확인')).join(', ');
@@ -306,7 +324,7 @@ async function finalizeProjectPurchase(p){
  const next=clone(db),at=new Date().toISOString();
  updatePurchaseUnits(next,[p.id],x=>{
   const saved=finishPurchaseStages(x,today());
-  (saved.purchaseCompletions??=[]).push({id:crypto.randomUUID(),category:'confirmation',completedAt:at,counts:clone(x.purchaseCounts),products:purchaseProducts(x)});
+  (saved.purchaseCompletions??=[]).push({id:crypto.randomUUID(),category:'confirmation',completedAt:at,counts:{...clone(x.purchaseCounts),glass:orderCategoryCount(x,'glass')},products:purchaseProducts(x)});
   return saved;
  });
  await saveDB(next);
@@ -321,7 +339,15 @@ function purchaseCategoryCell(p,key,label){
  const box=e('div'),status=categoryStatus(p,key);
  const labels={unknown:'수량 미확인',none:'발주 불필요',done:'발주 완료',legacy:'기존 완료',changed:'변경 · 재확인',pending:'미발주'};
  const count=categoryCount(p,key);
- box.append(e('strong',knownCount(count)?count+'개':'미확인'),e('div',labels[status]));
+ const basic=key==='glass'?purchaseDetails(p,key).filter(isBasicGlass):[];
+ const customCount=orderCategoryCount(p,key);
+ const statusText=basic.length?(status==='none'?'재고 사용 · 개별 발주 제외':'맞춤유리 '+(knownCount(customCount)?customCount+'개':'수량 미확인')+' · '+labels[status]):labels[status];
+ box.append(e('strong',knownCount(count)?count+'개':'미확인'),e('div',statusText));
+ if(basic.length){
+  const basicCount=detailQuantity(basic);
+  box.append(e('small','기본유리 '+(knownCount(basicCount)?basicCount+'개':'수량 미확인')+' · 재고 사용'));
+ }
+ if(key==='glass')label='맞춤유리';
  const record=lastCategoryPurchase(p,key);
  if(status==='done'&&record)box.append(e('small',changedAtText(record.completedAt)));
  const details=purchaseDetailText(p,key);if(details)box.append(e('small',details));
@@ -367,7 +393,7 @@ function purchaseTotals(projects,key){
  }));
  const actionable=remaining.filter(p=>p.detailsReady);
  return {
-  required:ready.reduce((n,p)=>n+(knownCount(categoryCount(p,key))?categoryCount(p,key):0),0),
+  required:ready.reduce((n,p)=>n+(knownCount(orderCategoryCount(p,key))?orderCategoryCount(p,key):0),0),
   pending:remaining.reduce((n,p)=>n+p.qty,0),
   unknown:ready.filter(p=>categoryStatus(p,key)==='unknown').length,
   orderable:actionable.reduce((n,p)=>n+p.qty,0),
@@ -1398,6 +1424,7 @@ function glassPurchaseFields(parent,line){
   {value:'',label:'규격 선택'},...choices.map(m=>({value:m.id,label:m.label}))
  ]});
  const custom=input(customGroup,'맞춤유리 규격',isBasic?'':line.spec||'','text',{placeholder:'예: 830 × 1765 × 5T'});
+ basicGroup.append(e('small','비축 재고 사용 · 프로젝트별 발주 대상 아님'));
  parent.append(basicGroup,customGroup);
  function refresh(){
   basicGroup.hidden=type.value!=='basic';
@@ -1417,7 +1444,7 @@ function purchaseDetailEditor(parent,p,key,label){
  const card=e('div',undefined,'ws-child'),rows=e('div'),entries=[];
  parent.append(card);card.append(e('h3',label));
  const old=purchaseDetails(p,key),count=categoryCount(p,key);
- const mode=input(card,'발주 필요 여부',count===0?'none':old.length||knownCount(count)&&count>0?'needed':'unknown','text',{choices:[{value:'unknown',label:'미확인'},{value:'none',label:'발주 불필요'},{value:'needed',label:'필요수량 입력'}]});
+ const mode=input(card,key==='glass'?'유리 필요 여부':'발주 필요 여부',count===0?'none':old.length||knownCount(count)&&count>0?'needed':'unknown','text',{choices:[{value:'unknown',label:'미확인'},{value:'none',label:key==='glass'?'유리 불필요':'발주 불필요'},{value:'needed',label:'필요수량 입력'}]});
  card.append(rows);
  const catalog=hasManualPurchaseSpec(key)?[]:purchaseMaterialChoices(key);
  function addLine(line={}){
@@ -1512,7 +1539,7 @@ function purchaseNeedDialog(existing){
  const detailEditors={};let controlCount;
  if(!viewing()){
   const orderGrid=e('div');
-  d.append(e('h2','제품별 발주 필요수량'),e('p','이미 발주한 수량도 포함해 제품 전체에 필요한 수량을 입력하세요. 저장하면 같은 규격의 기존 발주를 반영해 추가 발주 수량을 계산합니다. 유리는 기본유리와 맞춤유리를 구분하여 입력하세요.'),orderGrid);
+  d.append(e('h2','제품별 발주 필요수량'),e('p','이미 발주한 수량도 포함해 제품 전체에 필요한 수량을 입력하세요. 저장하면 같은 규격의 기존 발주를 반영해 추가 발주 수량을 계산합니다. 유리는 기본유리와 맞춤유리를 구분하여 입력하세요. 기본유리는 비축 재고 사용 품목으로 개별 발주 대상에서 제외합니다.'),orderGrid);
   for(const [key,label] of purchaseCategories)if(detailedCategories.includes(key))detailEditors[key]=purchaseDetailEditor(orderGrid,p,key,label);
   controlCount=input(orderGrid,'컨트롤 필요수량 (0 = 불필요, 공란 = 미확인)',categoryCount(p,'control')??'','number',{min:0,step:1});
  }
@@ -1524,7 +1551,7 @@ function purchaseNeedDialog(existing){
    if(controlCount.validity.badInput||controlCount.value!==''&&!knownCount(Number(controlCount.value)))throw Error('컨트롤 수량은 0 이상의 정수로 입력하세요.');
    counts.control=controlCount.value===''?null:Number(controlCount.value);
   }catch(err){alert(err.message);return false}
-  if(basicGlassReclassificationNeedsReview(p,details.glass)&&!confirm('기존 맞춤유리 발주 기록이 있습니다. 기본유리로 구분을 변경하면 별도 품목으로 집계됩니다. 이미 발주한 유리와 중복되지 않는지 확인한 후 저장해 주세요. 계속하시겠습니까?'))return false;
+  if(basicGlassReclassificationNeedsReview(p,details.glass)&&!confirm('기존 맞춤유리 발주 기록이 있습니다. 기본유리로 구분을 변경하면 프로젝트별 발주 대상에서 제외됩니다. 기존 발주 이력은 그대로 유지되니 확인한 후 저장해 주세요. 계속하시겠습니까?'))return false;
   // A recorded STEEL order without paint information cannot safely be assigned to a newly chosen color.
   const oldMeshOrders=categoryPurchases(p,'mesh').flatMap(r=>recordedPurchaseDetails(r,'mesh')||[]);
   if(details.mesh.some(l=>l.meshMaterial==='STEEL'&&l.meshPaintColor&&!purchaseDetails(p,'mesh').some(current=>current.spec===l.spec&&(current.supplier||'')===l.supplier)&&oldMeshOrders.some(old=>
@@ -1880,10 +1907,14 @@ function purchasePage(){
   panel.append(e('h2','생산요청서 완료 · 자재별 필요수량'));
   row('미출고 제품별 생산요청서가 완료된 경우에 집계합니다. 납기 예정 건도 포함하며, 미확인 수량은 별도로 표시합니다.');
   const units=purchaseUnits(db.projects);
-  const totalRows=purchaseCategories.map(([key,label])=>{
+  const totalRows=purchaseCategories.flatMap(([key,label])=>{
+   if(key==='glass')label='맞춤유리';
    const t=purchaseTotals(units,key);
    const action=label+(t.orderable?' 전체 발주완료':' 전체 변경 확인');
-   return [label,t.required+'개',t.pending+'개',t.unknown+'건',t.unconfirmed+'건',t.ids.length?btn(action,()=>completeCategoryPurchases(key,t.ids),'primary'):'—'];
+   const ordered=[label,t.required+'개',t.pending+'개',t.unknown+'건',t.unconfirmed+'건',t.ids.length?btn(action,()=>completeCategoryPurchases(key,t.ids),'primary'):'—'];
+   if(key!=='glass')return [ordered];
+   const basic=basicGlassSummary(units);
+   return [['기본유리 (재고 사용)',basic.required+'개','—',basic.unknown+'건',basic.unconfirmed+'건','—'],ordered];
   });
   panel.append(table(['종류','총 필요수량','남은 발주수량','수량 미확인','규격 미확인',''],totalRows));
   panel.append(e('h2','미발주 자재 상세 합계'));
