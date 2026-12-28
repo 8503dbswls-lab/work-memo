@@ -72,6 +72,18 @@ const unshipped=p=>!p.cancelled&&p.children.some(c=>!c.dates.ship);
 const fingerprint=p=>JSON.stringify([p.due,p.dueText,p.planned,p.children.map(c=>[c.id,c.product,c.spec,c.qty])]);
 const purchaseCategories=[['glass','유리'],['motor','모터'],['filter','필터'],['mesh','펀칭망'],['damper','댐퍼'],['control','컨트롤'],['gauge','차압계']];
 const optionalPurchaseCategories=['gauge','mesh','damper'];
+const pistolMotorName='권총형 모터';
+const pistolMotorVoltages=['220','380'];
+const pistolMotorFrequencies=['50','60'];
+const pistolMotorModels=new Map([['1','17D'],['2','24D']]);
+function pistolMotorSpec(voltage,frequency,horsepower){
+ const model=pistolMotorModels.get(horsepower);
+ return pistolMotorVoltages.includes(voltage)&&pistolMotorFrequencies.includes(frequency)&&model
+  ?[voltage+'V',frequency+'Hz',horsepower+'마력',model].join(' · '):'';
+}
+function pistolMotorStockItem(materials,spec){
+ return spec?materials.find(m=>m.name===pistolMotorName&&m.spec===spec&&m.unit==='EA'):undefined;
+}
 function categoryCount(p,key){
  const count=p.purchaseCounts?.[key];
  if(optionalPurchaseCategories.includes(key)&&count===undefined)return 0;
@@ -245,6 +257,7 @@ function projectPurchaseActions(p){
  if((p.purchaseCompletions||[]).length)box.append(btn('완료 기록',()=>projectPurchaseHistory(p)));
  return box;
 }
+const purchaseRowTitle=(title,actions)=>append(e('div',undefined,'ws-purchase-item'),e('strong',title),actions);
 function projectPurchaseHistory(p){
  const d=dialog(p.code+' · 프로젝트 발주 완료 기록');
  d.append(table(['완료 일시 (한국)','발주 구분',...purchaseCategories.map(([,label])=>label),'세부 품목'],[...p.purchaseCompletions].reverse().map(r=>[changedAtText(r.completedAt),r.category==='confirmation'?'전체 완료 확인':purchaseCategories.find(([key])=>key===r.category)?.[1]||'기존 전체 발주',...purchaseCategories.map(([key])=>r.counts?.[key]??'—'),(r.details||[]).map(l=>detailLabel(r.category,l)+' × '+l.qty).join(' / ')||'—'])),btn('닫기',()=>d.close()));
@@ -1206,6 +1219,46 @@ function whitePaintChoice(colorField){
  },'ws-paint-choice');
 }
 function controls(d,save,label='저장'){if(viewing()){d.querySelectorAll('input,textarea,select,button').forEach(x=>x.disabled=true);d.append(btn('닫기',()=>d.close()));return}const actions=e('div',undefined,'ws-actions');actions.append(btn(label,async()=>{const b=actions.firstChild;if(b.disabled)return;b.disabled=true;try{if(await save())d.close()}finally{b.disabled=false}},'primary'),btn('취소',()=>d.close()));d.append(actions)}
+function motorPurchaseFields(parent,line,catalog){
+ const registered=db.materials.find(material=>material.id===line.materialId);
+ const savedPreset=registered?.name===pistolMotorName&&registered.unit==='EA'
+  ?/^(220|380)V · (50|60)Hz · ([12])마력 · (17D|24D)$/.exec(registered.spec):null;
+ const pistol=line.motorType==='pistol'||Boolean(savedPreset&&pistolMotorModels.get(savedPreset[3])===savedPreset[4]);
+ const choices=catalog.filter(material=>!material.spec.startsWith(pistolMotorName+' · '));
+ if(!pistol&&line.materialId&&!choices.some(material=>material.id===line.materialId))
+  choices.push({id:line.materialId,spec:line.spec||'기존 종류',supplier:line.supplier});
+ const material=input(parent,'모터 종류',pistol?'pistol':line.materialId||'','text',{choices:[
+  {value:'',label:'종류 선택'},{value:'pistol',label:pistolMotorName},
+  ...choices.map(m=>({value:m.id,label:m.spec}))
+ ]});
+ const ratings=e('div',undefined,'ws-grid ws-motor-ratings');
+ const options=(values,unit)=>[{value:'',label:'선택'},...values.map(value=>({value,label:value+unit}))];
+ const voltage=input(ratings,'전압',line.voltage||savedPreset?.[1]||'','text',{choices:options(pistolMotorVoltages,'V')});
+ const frequency=input(ratings,'주파수',line.frequency||savedPreset?.[2]||'','text',{choices:options(pistolMotorFrequencies,'Hz')});
+ const horsepower=input(ratings,'마력',line.horsepower||savedPreset?.[3]||'','text',{choices:options([...pistolMotorModels.keys()],'마력')});
+ const model=input(ratings,'모델',pistolMotorModels.get(horsepower.value)||'');
+ model.readOnly=true;
+ const vendorNames=[...new Set([...db.suppliers.map(s=>s.name),...(line.supplier?[line.supplier]:[])])];
+ const supplier=input(ratings,'구매처',line.supplier||'','text',{choices:[{value:'',label:'구매처 선택'},...vendorNames]});
+ const getSpec=()=>pistolMotorSpec(voltage.value,frequency.value,horsepower.value);
+ function refresh(){
+  ratings.hidden=material.value!=='pistol';
+  model.value=pistolMotorModels.get(horsepower.value)||'';
+  const item=pistolMotorStockItem(db.materials,getSpec());
+  if(!supplier.value&&item?.supplier)supplier.value=db.suppliers.find(s=>s.id===item.supplier)?.name||'';
+ }
+ material.onchange=voltage.onchange=frequency.onchange=horsepower.onchange=refresh;
+ parent.append(ratings);refresh();
+ return ()=>{
+  if(material.value==='pistol'){
+   const spec=getSpec(),item=pistolMotorStockItem(db.materials,spec);
+   return {motorType:'pistol',voltage:voltage.value,frequency:frequency.value,horsepower:horsepower.value,
+    materialId:item?.id||'',spec:spec?pistolMotorName+' · '+spec:'',supplier:supplier.value};
+  }
+  const chosen=choices.find(m=>m.id===material.value);
+  return {materialId:material.value,spec:chosen?.spec||'',supplier:chosen?.supplier||''};
+ };
+}
 function purchaseDetailEditor(parent,p,key,label){
  const card=e('div',undefined,'ws-child'),rows=e('div'),entries=[];
  parent.append(card);card.append(e('h3',label));
@@ -1216,7 +1269,7 @@ function purchaseDetailEditor(parent,p,key,label){
  function addLine(line={}){
   const lineBox=e('div',undefined,'ws-child'),grid=e('div',undefined,'ws-grid');
   lineBox.append(grid);rows.append(lineBox);
-  let supplier,material,spec,meshMaterial;
+  let supplier,material,spec,meshMaterial,readMotor;
   if(key==='glass'){
    spec=input(grid,'맞춤유리 규격',line.spec||'','text',{placeholder:'예: 830 × 1765 × 5T'});
   }else if(key==='gauge'){
@@ -1230,27 +1283,26 @@ function purchaseDetailEditor(parent,p,key,label){
   }else if(key==='damper'){
    spec=input(grid,'댐퍼 규격',line.spec||'','text',{placeholder:'예: Ø200, Ø250'});
    supplier=input(grid,'구매처 (선택)',line.supplier||'');
+  }else if(key==='motor'){
+   readMotor=motorPurchaseFields(grid,line,catalog);
   }else{
    const suppliers=[...new Set(catalog.map(m=>m.supplier))];
-   if(key==='filter'){
-    const names=[...new Set([...suppliers,...(line.supplier?[line.supplier]:[])])];
-    supplier=input(grid,'구매처',line.supplier||'','text',{choices:[{value:'',label:'구매처 선택'},...names]});
-   }
-   material=input(grid,key==='filter'?'필터 종류':'모터 종류','','text',{choices:[]});
+   const names=[...new Set([...suppliers,...(line.supplier?[line.supplier]:[])])];
+   supplier=input(grid,'구매처',line.supplier||'','text',{choices:[{value:'',label:'구매처 선택'},...names]});
+   material=input(grid,'필터 종류','','text',{choices:[]});
    function populate(selected){
     material.replaceChildren();
-    const choices=catalog.filter(m=>key!=='filter'||m.supplier===supplier.value);
-    if(selected&&line.materialId===selected&&!choices.some(m=>m.id===selected)){
-     if(key!=='filter'||supplier.value===line.supplier)choices.push({id:selected,spec:line.spec||'기존 종류',supplier:line.supplier});
-    }
+    const choices=catalog.filter(m=>m.supplier===supplier.value);
+    if(selected&&line.materialId===selected&&supplier.value===line.supplier&&!choices.some(m=>m.id===selected))
+     choices.push({id:selected,spec:line.spec||'기존 종류',supplier:line.supplier});
     for(const m of [{id:'',spec:'종류 선택'},...choices]){
      const option=e('option',m.spec);option.value=m.id;material.append(option);
     }
     material.value=choices.some(m=>m.id===selected)?selected:'';
-    material.disabled=key==='filter'&&!supplier.value;
+    material.disabled=!supplier.value;
    }
    populate(line.materialId||'');
-   if(supplier)supplier.onchange=()=>populate('');
+   supplier.onchange=()=>populate('');
   }
   const quantity=input(grid,key==='gauge'?'전체 필요수량':'필요수량',line.qty??'','number',{min:1,step:1});
   const entry={line,quantity,read(){
@@ -1258,9 +1310,10 @@ function purchaseDetailEditor(parent,p,key,label){
    if(key==='glass')return {spec:spec.value.trim(),qty};
    if(key==='mesh')return {meshSize:spec.value,meshMaterial:meshMaterial.value,spec:spec.value?[spec.value,meshMaterial.value].filter(Boolean).join(' · '):'',supplier:supplier.value.trim(),qty};
    if(key==='gauge'||key==='damper')return {spec:spec.value.trim(),supplier:supplier.value.trim(),qty};
+   if(key==='motor')return {...readMotor(),qty};
    const chosen=catalog.find(x=>x.id===material.value);
    const selected=material.value===line.materialId?line:{};
-   return {supplier:key==='filter'?supplier.value:chosen?.supplier||selected.supplier||'',materialId:material.value,spec:chosen?.spec||selected.spec||'',qty};
+   return {supplier:supplier.value,materialId:material.value,spec:chosen?.spec||selected.spec||'',qty};
   }};
   entries.push(entry);
   const remove=btn('품목행 제거',()=>{entries.splice(entries.indexOf(entry),1);lineBox.remove()});
@@ -1300,6 +1353,17 @@ function purchaseNeedDialog(existing){
   p.purchaseCounts=counts;p.purchaseDetails=details;
 
   const next=clone(db);
+  for(const line of details.motor){
+   if(line.motorType!=='pistol'||line.materialId)continue;
+   const spec=pistolMotorSpec(line.voltage,line.frequency,line.horsepower);
+   if(!spec)continue;
+   let item=pistolMotorStockItem(next.materials,spec);
+   if(!item){
+    item={id:crypto.randomUUID(),name:pistolMotorName,spec,unit:'EA',supplier:'',stock:null,stockDate:'',lead:null};
+    next.materials.push(item);
+   }
+   line.materialId=item.id;
+  }
   updatePurchaseUnits(next,[p.id],x=>({...x,purchaseCounts:p.purchaseCounts,purchaseDetails:p.purchaseDetails}));
   return saveDB(next);
  },'발주 필요수량 저장');
@@ -1548,9 +1612,9 @@ function completedPurchaseDialog(){
   if(lastProjectPurchase(p))actions.append(btn('상세 이력',()=>projectPurchaseHistory(p)));
   else actions.append(e('span','기존 발주일'));
   if(unshipped(p))actions.append(btn('발주 필요수량 수정',()=>purchaseNeedDialog(p)));
-  return [p.code,p.customer,p.product,projectPurchaseTime(p),actions];
+  return [purchaseRowTitle(p.code,actions),p.customer,p.product,projectPurchaseTime(p)];
  });
- d.append(rows.length?table(['제품번호','고객사','품목','마지막 완료 일시',''],rows):empty('발주 완료 기록이 없습니다.'),btn('닫기',()=>d.close()));
+ d.append(rows.length?table(['제품번호','고객사','품목','마지막 완료 일시'],rows):empty('발주 완료 기록이 없습니다.'),btn('닫기',()=>d.close()));
 }
 function inventoryProjection(workspace,asOf){
  const items=new Map(),incompleteShipped=new Set(),incompletePending=new Set();
@@ -1654,7 +1718,11 @@ function purchasePage(){
   panel.append(append(e('div',undefined,'ws-top'),e('h2','미발주 제품 현황'),btn('발주 완료 이력',completedPurchaseDialog)));
   row('발주가 남아 있거나 재확인이 필요한 제품입니다. 생산요청서 대기 및 수량 미확인 제품도 포함됩니다.');
   const projectOrders=ps;
-  panel.append(projectOrders.length?table(['제품번호','고객사','품목 / 규격','납기일','검토 기준일',...purchaseCategories.map(([,label])=>label),'발주 상태','마지막 완료 일시',''],projectOrders.map(p=>[p.code,p.customer,p.product+(p.spec?' / '+p.spec:''),formatDate(p)+(p.planned?' (예정)':''),validDate(p.due)?offset(p.due,-10):'납기 확인 필요',...purchaseCategories.map(([key,label])=>purchaseCategoryCell(p,key,label)),projectPurchaseStatus(p),projectPurchaseTime(p),projectPurchaseActions(p)])):empty('미발주 제품이 없습니다.'));
+  panel.append(projectOrders.length?table(['제품번호','고객사','품목 / 규격','납기일','검토 기준일',...purchaseCategories.map(([,label])=>label),'발주 상태','마지막 완료 일시'],projectOrders.map(p=>[
+   purchaseRowTitle(p.code,projectPurchaseActions(p)),p.customer,p.product+(p.spec?' / '+p.spec:''),
+   formatDate(p)+(p.planned?' (예정)':''),validDate(p.due)?offset(p.due,-10):'납기 확인 필요',
+   ...purchaseCategories.map(([key,label])=>purchaseCategoryCell(p,key,label)),projectPurchaseStatus(p),projectPurchaseTime(p)
+  ])):empty('미발주 제품이 없습니다.'));
   panel.append(e('h2','발주 검토 및 주문 기록'));row('발주일 + 10일(달력일) 자동 입고 기준. 실제 입고 확인은 자동 처리보다 우선합니다. 자동 입고는 추정이며 실측 재고와 별도입니다.');
   for(const r of [...db.reviews].reverse()){
    const card=append(e('div',undefined,'ws-card'),e('h3',r.date+' · '+(r.projects.map(x=>x.code).join(', ')||'개별 자재 발주')),e('p',r.note||''));
@@ -1682,15 +1750,18 @@ function purchasePage(){
    row('모터·필터 수량 또는 규격 미확인 · '+warnings.join(' / ')+'. 계산값에는 확인된 품목만 반영됩니다.','ws-danger');
   }
   row('입고예정은 발주일별로 표시하며 10일째 자동입고(추정)로 이동합니다. 실제로 도착하면 발주 기록에서 실제 입고를 확인해 주세요.');
-  panel.append(db.materials.length?table(['품목','규격 / 사양','전산 현재고 (추정)','납품 후 예상 잔량','재고 단위','공급처','기존 참고','실측 재고','실측일','입고예정수량','자동입고 누계(추정)','실제입고 누계','관리'],db.materials.map(m=>{
+  panel.append(db.materials.length?table(['품목','규격 / 사양','전산 현재고 (추정)','납품 후 예상 잔량','재고 단위','공급처','기존 참고','실측 재고','실측일','입고예정수량','자동입고 누계(추정)','실제입고 누계'],db.materials.map(m=>{
    const item=projection.items.get(m.id);
    const actions=append(e('div',undefined,'ws-actions'),btn('수정',()=>materialDialog(m)));
    if(item?.hasCount)actions.append(btn('계산 근거',()=>inventoryProjectionDetails(item)));
-   return [m.name,m.spec,inventoryProjectionCell(item,'current'),inventoryProjectionCell(item,'remaining'),m.unit,supplierName(m),moneyless(m.reference,m.unit),moneyless(m.stock,m.unit),m.stockDate||'미확인',pendingCell(materialLines(m)),materialReceipt(m,'assumed'),materialReceipt(m,'confirmed'),actions];
+   return [purchaseRowTitle(m.name,actions),m.spec,inventoryProjectionCell(item,'current'),inventoryProjectionCell(item,'remaining'),m.unit,supplierName(m),moneyless(m.reference,m.unit),moneyless(m.stock,m.unit),m.stockDate||'미확인',pendingCell(materialLines(m)),materialReceipt(m,'assumed'),materialReceipt(m,'confirmed')];
   })):empty('품목을 먼저 등록하세요.'));
  }else{
   panel.append(btn('공급처 추가',()=>supplierDialog(),'primary'));
-  panel.append(db.suppliers.length?table(['공급처','품목','담당자','연락처','이메일 / 비고',''],db.suppliers.map(s=>[s.name,s.items,s.contact,s.phone,s.note,btn('수정',()=>supplierDialog(s))])):empty('공급처가 없습니다.'));
+  panel.append(db.suppliers.length?table(['공급처','품목','담당자','연락처','이메일 / 비고'],db.suppliers.map(s=>[
+   purchaseRowTitle(s.name,append(e('div',undefined,'ws-actions'),btn('수정',()=>supplierDialog(s)))),
+   s.items,s.contact,s.phone,s.note
+  ])):empty('공급처가 없습니다.'));
  }
 }
 function supplierDialog(s){

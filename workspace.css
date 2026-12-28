@@ -31,6 +31,9 @@ body.workspace-wide{max-width:1240px;padding:22px}
 .ws-table td,.ws-table th{padding:9px 10px;border-bottom:1px solid #e7edf0;vertical-align:middle}
 .ws-table tr:last-child td{border-bottom:0}
 .ws-table td{overflow-wrap:anywhere}
+.ws-purchase-item .ws-actions{margin:4px 0 0;gap:4px}
+.ws-purchase-item .ws-actions:empty{display:none}
+.ws-motor-ratings{grid-column:1 / -1}
 .ws-table .number{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 .ws-pill{display:inline-block;background:#edf2f6;padding:3px 6px;border-radius:4px;font-size:12px;white-space:nowrap}
 .ws-pill.warn{color:#9c4a11;background:#fff0d8}.ws-pill.good{background:#e1f0e7;color:#236349}.ws-pill.danger{background:#fce7e3;color:#a62d27}
