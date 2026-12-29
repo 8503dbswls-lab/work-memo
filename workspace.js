@@ -401,7 +401,10 @@ async function completeControlReports(ids){
  updatePurchaseUnits(next,targets.map(p=>p.id),p=>recordControlReport(p,at,date,by,memo));
  await saveDB(next);
 }
-function recordCategoryPurchase(p,key,at,date){
+function validGlassOrderDates(orderDate,pickupDate,asOf=today()){
+ return validDate(orderDate)&&orderDate<=asOf&&validDate(pickupDate)&&pickupDate>=orderDate;
+}
+function recordCategoryPurchase(p,key,at,date,glassDates=null){
  if(key==='control')return recordControlReport(p,at,date);
  const saved=clone(p);
  const record={id:crypto.randomUUID(),category:key,completedAt:at,addedCount:categoryPurchaseBalance(p,key).remaining,counts:{[key]:orderCategoryCount(p,key)},products:purchaseProducts(p)};
@@ -409,19 +412,59 @@ function recordCategoryPurchase(p,key,at,date){
   record.details=clone(orderableDetails(p,key));
   record.addedDetails=clone(categoryPurchaseBalance(p,key).details);
  }
+ if(key==='glass'&&record.addedCount>0){
+  if(!glassDates||!validGlassOrderDates(glassDates.orderDate,glassDates.pickupDate,date))throw Error('맞춤유리 발주일과 수령 예정일을 확인하세요.');
+  record.orderDate=glassDates.orderDate;
+  record.pickupDate=glassDates.pickupDate;
+ }
  // Keep the earlier categories complete when supplementing a legacy order.
  if((optionalPurchaseCategories.includes(key)||reopenedPurchaseCategory(p,key))&&legacyPurchaseComplete(p))record.legacyBasePurchase=true;
  (saved.purchaseCompletions??=[]).push(record);
  return finishPurchaseStages(saved,date);
 }
+const categoryPurchaseTargets=(key,ids)=>purchaseUnits(db.projects).filter(p=>ids.includes(p.id)&&purchaseReady(p)&&outstandingCategory(p,key)&&categoryDetailsReady(p,key));
+function glassOrderTargetSignature(targets){
+ return JSON.stringify(targets.map(p=>[p.id,purchaseProducts(p),orderCategoryCount(p,'glass'),categoryPurchaseBalance(p,'glass'),categoryStatus(p,'glass'),lastCategoryPurchase(p,'glass')?.id||null]));
+}
+function glassDateFields(d,orderDate,pickupDate){
+ const grid=e('div',undefined,'ws-grid');
+ const order=input(grid,'실제 발주일',orderDate,'date',{required:true});
+ const pickup=input(grid,'유리 수령 예정일 (가지러 가는 날짜)',pickupDate,'date',{required:true});
+ order.max=today();pickup.min=order.value;
+ order.onchange=()=>{pickup.min=order.value};
+ d.append(grid);
+ return {order,pickup,read:()=>({orderDate:order.value,pickupDate:pickup.value})};
+}
+function glassPurchaseDialog(targets){
+ const total=targets.reduce((n,p)=>n+categoryPurchaseBalance(p,'glass').remaining,0);
+ const d=dialog('맞춤유리 발주완료 · '+total+'개');
+ for(const p of targets){
+  const balance=categoryPurchaseBalance(p,'glass');
+  d.append(e('p',p.code+' · '+p.customer+' · '+(balance.remaining?balance.remaining+'개 발주':'기존 발주 변경 확인')));
+ }
+ if(targets.filter(p=>categoryPurchaseBalance(p,'glass').remaining>0).length>1)d.append(e('p','입력한 날짜를 이번 실제 발주 대상에 공통 적용합니다. 날짜가 다른 제품은 개별 발주완료로 기록하세요.'));
+ const fields=glassDateFields(d,today(),'');
+ d.append(e('p','수령 예정일은 직접 가지러 갈 날짜입니다. 실제 수령 완료로 처리하지 않습니다.'));
+ const ids=targets.map(p=>p.id),signature=glassOrderTargetSignature(targets);
+ controls(d,async()=>{
+  const dates=fields.read();
+  if(!validGlassOrderDates(dates.orderDate,dates.pickupDate)){alert('실제 발주일은 오늘 이전 또는 오늘, 수령 예정일은 발주일 이후 또는 같은 날짜로 입력하세요.');return false}
+  const current=categoryPurchaseTargets('glass',ids);
+  if(current.length!==ids.length||glassOrderTargetSignature(current)!==signature){alert('발주 대상 또는 수량이 변경되었습니다. 새로고침 후 다시 확인하세요.');return false}
+  const next=clone(db),at=new Date().toISOString(),date=today();
+  updatePurchaseUnits(next,ids,p=>recordCategoryPurchase(p,'glass',at,date,dates));
+  return saveDB(next);
+ },'발주완료 저장');
+}
 async function completeCategoryPurchases(key,ids){
  if(key==='control')return completeControlReports(ids);
  if(viewing())return;
- const targets=purchaseUnits(db.projects).filter(p=>ids.includes(p.id)&&purchaseReady(p)&&outstandingCategory(p,key)&&categoryDetailsReady(p,key));
+ const targets=categoryPurchaseTargets(key,ids);
  if(!targets.length)return;
  const label=key==='glass'?'맞춤유리':purchaseCategories.find(([k])=>k===key)[1];
  const quantities=targets.map(p=>({code:p.code,remaining:categoryPurchaseBalance(p,key).remaining}));
  const total=quantities.reduce((n,p)=>n+p.remaining,0);
+ if(key==='glass'&&total>0){glassPurchaseDialog(targets);return}
  const summary=quantities.map(p=>p.code+' '+(p.remaining?p.remaining+'개':'변경 확인')).join(', ');
  const title=total?label+' 발주완료 · 이번 '+total+'개':label+' 변경 확인';
  const question=total?'표시된 수량의 발주와 변경사항을 확인했습니까?':'기존 발주 수량으로 충당되는 변경사항을 확인했습니까?';
@@ -429,6 +472,39 @@ async function completeCategoryPurchases(key,ids){
  const at=new Date().toISOString(),date=today(),next=clone(db);
  updatePurchaseUnits(next,targets.map(p=>p.id),p=>recordCategoryPurchase(p,key,at,date));
  await saveDB(next);
+}
+const glassDateRecord=r=>r?.category==='glass'&&(knownCount(r.addedCount)?r.addedCount>0:knownCount(r.counts?.glass)&&r.counts.glass>0);
+const glassDateValues=r=>({orderDate:validDate(r?.orderDate)?r.orderDate:'',pickupDate:validDate(r?.pickupDate)?r.pickupDate:''});
+const glassDateText=r=>{const dates=glassDateValues(r);return '발주일: '+(dates.orderDate||'미입력')+' / 수령 예정일: '+(dates.pickupDate||'미입력')};
+function reviseGlassOrderDates(p,recordId,dates,at,by,asOf=today()){
+ if(!validGlassOrderDates(dates.orderDate,dates.pickupDate,asOf))throw Error('유리 발주일 및 수령 예정일을 확인하세요.');
+ if(!recordId)throw Error('맞춤유리 발주 기록을 확인하세요.');
+ const saved=clone(p),record=(saved.purchaseCompletions||[]).find(r=>r.id===recordId);
+ if(!glassDateRecord(record))throw Error('맞춤유리 발주 기록을 확인하세요.');
+ const before=glassDateValues(record);
+ if(before.orderDate===dates.orderDate&&before.pickupDate===dates.pickupDate)return saved;
+ record.orderDate=dates.orderDate;record.pickupDate=dates.pickupDate;
+ (record.dateHistory??=[]).push({at,by,before,after:{...dates}});
+ return saved;
+}
+function glassDateEditDialog(p,record){
+ if(viewing()||!record.id||!glassDateRecord(record))return;
+ const d=dialog(p.code+' · 맞춤유리 발주 날짜 수정');
+ d.append(e('p','발주 기록: '+purchaseDateLabel(record.completedAt)+' · '+(knownCount(record.addedCount)?record.addedCount+'개':'발주 수량 미기록')));
+ const before=glassDateValues(record),fields=glassDateFields(d,before.orderDate,before.pickupDate);
+ const expected=JSON.stringify(record);
+ controls(d,async()=>{
+  const dates=fields.read();
+  if(!validGlassOrderDates(dates.orderDate,dates.pickupDate)){alert('실제 발주일과 수령 예정일을 확인하세요. 수령 예정일은 발주일 이후 또는 같은 날짜여야 합니다.');return false}
+  const current=purchaseUnits(db.projects).find(x=>x.id===p.id);
+  const latest=current?.purchaseCompletions?.find(r=>r.id===record.id);
+  if(!current||current.cancelled||JSON.stringify(latest)!==expected){alert('발주 기록이 변경되었습니다. 새로고침 후 다시 확인하세요.');return false}
+  if(before.orderDate===dates.orderDate&&before.pickupDate===dates.pickupDate)return true;
+  if(!confirm(glassDateText(before)+'\n→ '+glassDateText(dates)+'\n날짜를 변경할까요?'))return false;
+  const next=clone(db),at=new Date().toISOString(),by=session?.user?.email||session?.user?.id||'계정 미확인';
+  updatePurchaseUnits(next,[p.id],unit=>reviseGlassOrderDates(unit,record.id,dates,at,by));
+  return saveDB(next);
+ },'날짜 저장');
 }
 async function finalizeProjectPurchase(p){
  if(viewing()||!purchaseReady(p)||!allCategoriesDone(p)||!purchasePending(p))return;
@@ -484,6 +560,11 @@ function appendOrderHistory(box,p,key,status){
   const history=e('div',undefined,'ws-order-history');
   const quantity=added===null?'실제 발주량 미기록':added===0?'추가 발주 없음':'발주 '+added+'개';
   history.append(e('strong','기록: '+purchaseDateLabel(record.completedAt)+' · '+quantity));
+  if(key==='glass'&&glassDateRecord(record)){
+   const dates=glassDateValues(record);
+   history.append(e('small','발주일: '+(dates.orderDate||'미입력')),e('strong','수령 예정일: '+(dates.pickupDate||'미입력'),'ws-glass-pickup-date'));
+   if(!viewing()&&!p.cancelled&&record.id)history.append(btn(dates.orderDate&&dates.pickupDate?'발주·수령일 수정':'발주·수령일 입력',()=>glassDateEditDialog(p,record),'ws-glass-date-edit'));
+  }
   if(exact)for(const line of lines)history.append(e('small',detailLabel(key,line)+' × '+line.qty));
   else if(snapshot.length){
    history.append(e('small','당시 필요 규격·수량 (실제 모델별 발주량 미확인)'));
@@ -604,9 +685,11 @@ function projectPurchaseHistory(p){
   r.action==='control_report'?'컨트롤 확인 및 보고완료':r.category==='confirmation'?'전체 완료 확인':purchaseCategories.find(([key])=>key===r.category)?.[1]||'기존 전체 발주',
   r.action==='control_report'?'보고 · '+(knownCount(r.reportedCount)?r.reportedCount+'개':'수량 미확인'):knownCount(r.addedCount)?r.addedCount+'개':'—',
   ...purchaseCategories.map(([key])=>r.counts?.[key]??'—'),
-  r.action==='control_report'?['보고일: '+(r.reportedDate||changedAtText(r.reportedAt||r.completedAt)),'보고자: '+(r.reportedBy||'계정 미확인'),'실제 발주 아님',r.reportMemo].filter(Boolean).join(' / '):(recordedPurchaseDetails(r,r.category)||[]).map(l=>detailLabel(r.category,l)+' × '+l.qty).join(' / ')||'—'
+  r.action==='control_report'?['보고일: '+(r.reportedDate||changedAtText(r.reportedAt||r.completedAt)),'보고자: '+(r.reportedBy||'계정 미확인'),'실제 발주 아님',r.reportMemo].filter(Boolean).join(' / '):[...(recordedPurchaseDetails(r,r.category)||[]).map(l=>detailLabel(r.category,l)+' × '+l.qty),...(glassDateRecord(r)?[glassDateText(r)]:[])].join(' / ')||'—'
  ]);
  d.append(e('p','실제 발주 수량 및 컨트롤 확인·보고 내역과 처리 당시 품목별 필요수량을 함께 표시합니다.'),rows.length?table(['완료 일시 (한국)','발주·보고 구분','이번 발주·보고',...purchaseCategories.map(([,label])=>label),'필요 세부 품목'],rows):empty('개별 발주 완료 기록이 없습니다.'));
+ const glassDateChanges=(p.purchaseCompletions||[]).filter(glassDateRecord).flatMap(r=>(r.dateHistory||[]).map(h=>[changedAtText(h.at),h.by||'계정 미확인',purchaseDateLabel(r.completedAt),glassDateText(h.before),glassDateText(h.after)]));
+ if(glassDateChanges.length)d.append(e('h3','유리 발주·수령일 수정 이력'),table(['수정 일시','수정자','발주 기록','변경 전','변경 후'],glassDateChanges.reverse()));
  if((p.purchaseCorrections||[]).length){
   d.append(e('h3','발주 상태 정정 기록'),table(['정정 일시 (한국)','품목','기존 완료일','정정 사유'],[...p.purchaseCorrections].reverse().map(r=>[
    changedAtText(r.at),purchaseCategories.find(([key])=>key===r.category)?.[1]||r.category,r.previousPurchaseDate||'—',r.reason||'미발주로 정정'
@@ -2209,7 +2292,7 @@ function purchasePage(){
   const openOrders=sorted(units.filter(p=>!p.cancelled&&!isHeld(p)&&unshipped(p)));
   const overviewModes=[['all','전체 미출고',openOrders],['pending','미발주',ps],['done','발주완료',openOrders.filter(p=>!purchasePending(p))]];
   panel.append(append(e('div',undefined,'ws-actions'),...overviewModes.map(([key,label,projects])=>btn(label+' ('+projects.length+')',()=>{purchaseOverviewFilter=key;render()},purchaseOverviewFilter===key?'primary':''))));
-  row('필요수량·규격과 실제 발주량을 구분합니다. 발주 일시는 기존 발주완료 기록 기준이며, 컨트롤은 보고 기록, 기본유리는 재고 사용입니다.');
+  row('필요수량·규격과 실제 발주량을 구분합니다. 맞춤유리는 실제 발주일과 수령 예정일을 별도로 표시합니다. 다른 품목은 발주완료 기록 일시 기준이며, 컨트롤은 보고 기록, 기본유리는 재고 사용입니다.');
   const projectOrders=overviewModes.find(([key])=>key===purchaseOverviewFilter)[2];
   panel.append(projectOrders.length?purchaseOverviewList(projectOrders):empty('해당 제품이 없습니다.'));
   panel.append(e('h2','발주 검토 및 주문 기록'));row('발주일 + 10일(달력일) 자동 입고 기준. 실제 입고 확인은 자동 처리보다 우선합니다. 자동 입고는 추정이며 실측 재고와 별도입니다.');

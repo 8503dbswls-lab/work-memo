@@ -359,3 +359,8 @@ body.workspace-wide{max-width:1240px;padding:22px}
  .ws-project-mode-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
  .ws-project-mode-tabs button{padding:8px 4px;font-size:13px;min-height:44px}
 }
+
+/* Custom glass collection dates remain visible next to each actual order. */
+.ws-order-history .ws-glass-pickup-date{color:#234e77}
+.ws-order-history .ws-glass-date-edit{width:auto;max-width:100%;margin:4px 0 5px;background:#edf3f8;color:#233c55;border-color:#8da4b8;font-weight:600}
+.ws-order-history .ws-glass-date-edit:hover{background:#dce9f3}

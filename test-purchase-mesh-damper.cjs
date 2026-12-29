@@ -1,8 +1,8 @@
 const assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs'),crypto=require('node:crypto');
-class N{constructor(tag=''){this.tag=tag;this.children=[];this.dataset={};this.classList={add(){},toggle(){},remove(){}};this.style={};this.validity={badInput:false};this.value='';this.textContent=''}append(...n){this.children.push(...n)}querySelector(){return new N()}addEventListener(){}setAttribute(){}replaceChildren(){this.children=[]}}
+class N{get firstChild(){return this.children[0]}constructor(tag=''){this.tag=tag;this.children=[];this.dataset={};this.classList={add(){},toggle(){},remove(){}};this.style={};this.validity={badInput:false};this.value='';this.textContent=''}append(...n){this.children.push(...n)}querySelector(){return new N()}addEventListener(){}setAttribute(){}replaceChildren(){this.children=[]}}
 const doc={addEventListener(){},getElementById(){return new N()},createElement(tag){return new N(tag)},body:new N()};
-let src=fs.readFileSync('workspace.js','utf8').replace(/\}\)\(\);\s*$/, 'globalThis.logic={isHeld,projectScheduleStatus,projectDueMemo,setProjectScheduleStatus,projectListChildren,active,uncertainDue,purchaseReady,purchasePending,pending,eligibleForField,processTargets,factoryTargets,purchaseReviewBasis,majorProjectChanges,projectPurchaseStatus,inventoryProjection,purchaseCategories,categoryOrderHistory,compactPurchaseRow,controlReportStatus,controlReportBasis,controlReportTargets,recordControlReport,purchaseUnit,updatePurchaseUnits,purchaseInputSnapshot,purchaseInputSignature,purchaseFormEdits,purchaseEditConfirmation,applyPurchaseInputEdits,glassDetailLabel,basicGlassReclassificationNeedsReview,meshSizes,meshPurchaseSpec,categoryPurchaseBalance,purchaseCategoryCell,basicGlassSummary,orderCategoryCount,categoryCount,categoryStatus,categoryDetailsReady,allCategoriesDone,recordCategoryPurchase,purchaseTotals,purchaseDetailEditor,setDB:x=>db=x};})();');
-const ctx={document:doc,window:{addEventListener(){}},setInterval(){},crypto:crypto.webcrypto,structuredClone,Node:N,Date,Intl,URL,console};
+let src=fs.readFileSync('workspace.js','utf8').replace(/\}\)\(\);\s*$/, 'globalThis.logic={validGlassOrderDates,glassDateRecord,glassDateValues,glassDateText,reviseGlassOrderDates,glassOrderTargetSignature,glassDateFields,completeCategoryPurchases,today,isHeld,projectScheduleStatus,projectDueMemo,setProjectScheduleStatus,projectListChildren,active,uncertainDue,purchaseReady,purchasePending,pending,eligibleForField,processTargets,factoryTargets,purchaseReviewBasis,majorProjectChanges,projectPurchaseStatus,inventoryProjection,purchaseCategories,categoryOrderHistory,compactPurchaseRow,controlReportStatus,controlReportBasis,controlReportTargets,recordControlReport,purchaseUnit,updatePurchaseUnits,purchaseInputSnapshot,purchaseInputSignature,purchaseFormEdits,purchaseEditConfirmation,applyPurchaseInputEdits,glassDetailLabel,basicGlassReclassificationNeedsReview,meshSizes,meshPurchaseSpec,categoryPurchaseBalance,purchaseCategoryCell,basicGlassSummary,orderCategoryCount,categoryCount,categoryStatus,categoryDetailsReady,allCategoriesDone,recordCategoryPurchase,purchaseTotals,purchaseDetailEditor,setDB:x=>db=x,setDialog:x=>dialog=x,setSaveDB:x=>saveDB=x};})();');
+const ctx={alert(){},confirm(){return true},document:doc,window:{addEventListener(){}},setInterval(){},crypto:crypto.webcrypto,structuredClone,Node:N,Date,Intl,URL,console};
 vm.createContext(ctx);vm.runInContext(src,ctx);const l=ctx.logic;
 assert.equal(l.purchaseCategories.some(([k])=>k==='mesh'),true);
 assert.equal(l.purchaseCategories.some(([k])=>k==='damper'),true);
@@ -47,7 +47,7 @@ const glassType=find(parent,'유리 구분'),basicGlass=find(parent,'기본유�
 const basicBox=container(parent,container(parent,basicGlass)),customBox=container(parent,container(parent,customGlass));
 assert.equal(glassType.value,'custom');assert.equal(basicBox.hidden,true);assert.equal(customBox.hidden,false);
 assert.equal(editor.read().lines[0].spec,'830 × 1765 mm');
-const legacyOrder=l.recordCategoryPurchase(oldGlass,'glass','2026-12-23T07:00:00Z','2026-12-23');
+const legacyOrder=l.recordCategoryPurchase(oldGlass,'glass','2026-12-23T07:00:00Z','2026-12-23',{orderDate:'2026-12-23',pickupDate:'2026-12-26'});
 const legacyReopened={...legacyOrder,purchaseDetails:{glass:editor.read().lines}};
 assert.equal(l.categoryStatus(legacyReopened,'glass'),'done');
 assert.equal(l.glassDetailLabel(editor.read().lines[0]),'맞춤유리 · 830 × 1765 mm');
@@ -86,7 +86,7 @@ assert.equal(l.purchaseTotals([mixedPending],'glass').required,2);
 assert.equal(l.purchaseTotals([mixedPending],'glass').pending,2);
 assert.equal(l.basicGlassSummary([mixedPending]).required,3);
 assert.deepEqual(buttons(l.purchaseCategoryCell(mixedPending,'glass','유리')),['맞춤유리 발주완료']);
-const recorded=l.recordCategoryPurchase(mixedPending,'glass','2026-12-23T07:00:00Z','2026-12-23');
+const recorded=l.recordCategoryPurchase(mixedPending,'glass','2026-12-23T07:00:00Z','2026-12-23',{orderDate:'2026-12-23',pickupDate:'2026-12-26'});
 assert.equal(recorded.purchaseCompletions.at(-1).counts.glass,2);
 assert.equal(recorded.purchaseCompletions.at(-1).details.length,1);
 assert.notEqual(recorded.purchaseCompletions.at(-1).details[0].glassType,'basic');
@@ -109,7 +109,7 @@ assert.deepEqual(buttons(l.purchaseCategoryCell(reopened,'glass','유리')),['�
 const corrected={...reopened,purchaseCounts:{...reopened.purchaseCounts,glass:2},purchaseDetails:{glass:[{glassType:'custom',spec:'800 × 1900 · 5T',qty:2}]}};
 assert.equal(l.categoryStatus(corrected,'glass'),'pending');
 assert.equal(l.categoryPurchaseBalance(corrected,'glass').remaining,2);
-const newlyCompleted=l.recordCategoryPurchase(corrected,'glass','2026-12-28T05:00:00Z','2026-12-28');
+const newlyCompleted=l.recordCategoryPurchase(corrected,'glass','2026-12-28T05:00:00Z','2026-12-28',{orderDate:'2026-12-28',pickupDate:'2026-12-30'});
 assert.equal(newlyCompleted.purchaseCompletions[0].legacyBasePurchase,true);
 assert.equal(l.categoryStatus(newlyCompleted,'glass'),'done');
 assert.equal(l.categoryStatus(newlyCompleted,'motor'),'legacy');
@@ -288,3 +288,79 @@ assert.equal(l.projectListChildren(l.setProjectScheduleStatus(structuredClone(mi
 l.setDB({projects:[held,resumed]});
 assert.equal(l.pending().some(p=>l.isHeld(p)),false);
 console.log('PASS: explicit and legacy hold, isolated lists, purchase/factory exclusions, preserved history and restoration');
+
+// Custom glass: two explicit dates per actual order, no invented dates on old entries.
+assert.equal(l.validGlassOrderDates('2026-12-23','2026-12-26','2026-12-23'),true);
+assert.equal(l.validGlassOrderDates('2026-12-23','2026-12-23','2026-12-23'),true);
+assert.equal(l.validGlassOrderDates('2026-12-24','2026-12-26','2026-12-23'),false);
+assert.equal(l.validGlassOrderDates('2026-12-23','2026-12-22','2026-12-23'),false);
+assert.equal(l.validGlassOrderDates('2026-12-23','','2026-12-23'),false);
+assert.equal(l.validGlassOrderDates('2026-02-30','2026-12-23','2026-12-23'),false);
+assert.throws(()=>l.recordCategoryPurchase(mixedPending,'glass','2026-12-23T07:00:00Z','2026-12-23'),/수령 예정일/);
+const dateRecord=recorded.purchaseCompletions.at(-1);
+assert.equal(dateRecord.orderDate,'2026-12-23');
+assert.equal(dateRecord.pickupDate,'2026-12-26');
+assert.ok(contents(l.purchaseCategoryCell(recorded,'glass','유리')).includes('수령 예정일: 2026-12-26'));
+assert.ok(buttons(l.purchaseCategoryCell(recorded,'glass','유리')).includes('발주·수령일 수정'));
+const oldDateRecord={...dateRecord};delete oldDateRecord.orderDate;delete oldDateRecord.pickupDate;
+const legacyDates={...recorded,purchaseCompletions:[oldDateRecord]};
+assert.ok(contents(l.purchaseCategoryCell(legacyDates,'glass','유리')).includes('수령 예정일: 미입력'));
+assert.ok(buttons(l.purchaseCategoryCell(legacyDates,'glass','유리')).includes('발주·수령일 입력'));
+const revised=l.reviseGlassOrderDates(recorded,dateRecord.id,{orderDate:'2026-12-23',pickupDate:'2026-12-28'},'2026-12-24T07:00:00Z','tester','2026-12-24');
+const revisedRecord=revised.purchaseCompletions.at(-1);
+assert.equal(revisedRecord.pickupDate,'2026-12-28');
+assert.equal(revisedRecord.addedCount,dateRecord.addedCount);
+assert.equal(revisedRecord.completedAt,dateRecord.completedAt);
+assert.deepEqual(revisedRecord.details,dateRecord.details);
+assert.equal(revisedRecord.dateHistory[0].before.pickupDate,'2026-12-26');
+assert.equal(revisedRecord.dateHistory[0].after.pickupDate,'2026-12-28');
+assert.equal(dateRecord.pickupDate,'2026-12-26');
+assert.equal(l.categoryStatus(revised,'glass'),'done');
+const additional={...recorded,purchaseCounts:{...recorded.purchaseCounts,glass:6},purchaseDetails:{...recorded.purchaseDetails,glass:[basicLine,{...oldGlass.purchaseDetails.glass[0],qty:3}]}};
+const extraGlass=l.recordCategoryPurchase(additional,'glass','2026-12-24T07:00:00Z','2026-12-24',{orderDate:'2026-12-24',pickupDate:'2026-12-29'});
+assert.equal(extraGlass.purchaseCompletions.at(-1).addedCount,1);
+assert.equal(extraGlass.purchaseCompletions.at(-1).pickupDate,'2026-12-29');
+assert.equal(extraGlass.purchaseCompletions[0].pickupDate,'2026-12-26');
+const changeOnly={...recorded,children:recorded.children.map(c=>({...c,spec:'변경된 제품 규격'}))};
+assert.equal(l.categoryPurchaseBalance(changeOnly,'glass').remaining,0);
+const checkedChange=l.recordCategoryPurchase(changeOnly,'glass','2026-12-24T07:00:00Z','2026-12-24');
+assert.equal(checkedChange.purchaseCompletions.at(-1).addedCount,0);
+assert.equal(checkedChange.purchaseCompletions.at(-1).pickupDate,undefined);
+assert.equal(l.glassDateRecord(checkedChange.purchaseCompletions.at(-1)),false);
+assert.equal(buttons(l.purchaseCategoryCell(baseOnly,'glass','유리')).length,0);
+const dateForm=new N();const fields=l.glassDateFields(dateForm,'2026-12-23','');
+assert.equal(fields.order.type,'date');assert.equal(fields.order.required,true);
+assert.equal(fields.pickup.type,'date');assert.equal(fields.pickup.required,true);
+assert.equal(fields.pickup.min,'2026-12-23');assert.equal(fields.pickup.value,'');
+fields.order.value='2026-12-24';fields.order.onchange();assert.equal(fields.pickup.min,'2026-12-24');
+console.log('PASS: actual glass order and pickup dates, additional orders, date corrections and legacy/basic glass compatibility');
+
+// Exercise the actual button handler using the same modal fields for single and bulk orders.
+(async()=>{
+ const fixtureChild=(id,seq)=>({...mixedPending.children[0],id,seq,purchaseCounts:structuredClone(mixedPending.purchaseCounts),purchaseDetails:structuredClone(mixedPending.purchaseDetails)});
+ const fixture={projects:[{id:'glass-dialog-parent',code:'P099',customer:'테스트',children:[fixtureChild('glass-a',1),fixtureChild('glass-b',2)]}]};
+ let opened=null,saved=null,alerts=0;
+ l.setDB(fixture);
+ ctx.alert=()=>{alerts++};
+ l.setDialog(title=>{opened=new N('dialog');opened.title=title;opened.close=()=>{opened.closed=true};return opened});
+ l.setSaveDB(async next=>{saved=next;return true});
+ await l.completeCategoryPurchases('glass',['glass-a','glass-b']);
+ assert.ok(opened.title.includes('맞춤유리 발주완료'));
+ const order=find(opened,'실제 발주일'),pickup=find(opened,'유리 수령 예정일 (가지러 가는 날짜)');
+ assert.equal(order.value,l.today());
+ assert.equal(pickup.value,'');
+ const submit=descendants(opened,'button').find(b=>b.textContent==='발주완료 저장');
+ await submit.onclick();
+ assert.equal(saved,null);assert.equal(alerts,1);
+ pickup.value=order.value;
+ await submit.onclick();
+ assert.ok(saved);
+ assert.equal(opened.closed,true);
+ for(const child of saved.projects[0].children){
+  assert.equal(child.purchaseCompletions.at(-1).orderDate,order.value);
+  assert.equal(child.purchaseCompletions.at(-1).pickupDate,pickup.value);
+  assert.equal(child.purchaseCompletions.at(-1).addedCount,2);
+ }
+ assert.equal(fixture.projects[0].children[0].purchaseCompletions,undefined);
+ console.log('PASS: bulk glass order modal requires both dates and saves without changing original data');
+})().catch(error=>{console.error(error);process.exitCode=1});
