@@ -364,3 +364,7 @@ body.workspace-wide{max-width:1240px;padding:22px}
 .ws-order-history .ws-glass-pickup-date{color:#234e77}
 .ws-order-history .ws-glass-date-edit{width:auto;max-width:100%;margin:4px 0 5px;background:#edf3f8;color:#233c55;border-color:#8da4b8;font-weight:600}
 .ws-order-history .ws-glass-date-edit:hover{background:#dce9f3}
+
+.ws-order-history .ws-glass-receipt-actions{gap:5px;margin:5px 0;align-items:center}
+.ws-order-history .ws-glass-receipt-actions button{width:auto;max-width:100%;min-height:34px;margin:0;white-space:normal}
+.ws-glass-receipt-undo{color:#a62d27;border-color:#d6a49f;background:#fff6f4}
