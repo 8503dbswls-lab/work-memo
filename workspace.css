@@ -349,3 +349,13 @@ body.workspace-wide{max-width:1240px;padding:22px}
  .ws-compact-detail-grid{grid-template-columns:minmax(0,1fr)}
  .ws-purchase-overview-meta .ws-actions button,.ws-compact-detail-card button{min-height:42px}
 }
+
+/* Separate active, on-hold and completed project lists. */
+.ws-project-mode-tabs{gap:7px;margin:0 0 12px}
+.ws-project-mode-tabs button{min-height:40px;padding:8px 14px;font-weight:650;white-space:normal}
+.ws-hold-button{border-color:#c29c73;background:#fff6e8;color:#805020;font-weight:650}
+.ws-hold-button:hover{background:#ffead0;border-color:#a57946}
+@media(max-width:700px){
+ .ws-project-mode-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+ .ws-project-mode-tabs button{padding:8px 4px;font-size:13px;min-height:44px}
+}
